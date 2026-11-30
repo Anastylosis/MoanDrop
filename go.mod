@@ -3,7 +3,7 @@ module github.com/Anastylosis/MoanDrop
 go 1.26.0
 
 require (
-	fyne.io/fyne/v2 v2.8.2
+	fyne.io/fyne/v2 v2.8.3
 	github.com/Anastylosis/MoanSubs v0.7.0
 	github.com/Anastylosis/mediahash v0.1.0
 	github.com/spf13/cobra v1.10.2
