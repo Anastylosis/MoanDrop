@@ -239,7 +239,7 @@ func downloadAndExtract(ctx context.Context, cacheDir, url, wantSHA256 string, w
 			if name != w {
 				continue
 			}
-			if err := extractZipEntry(f, filepath.Join(cacheDir, name)); err != nil {
+			if err := extractZipEntry(f, filepath.Join(cacheDir, w)); err != nil {
 				return fmt.Errorf("%s: extracting %s: %w", url, name, err)
 			}
 			found[name] = true
