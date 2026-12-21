@@ -36,6 +36,7 @@ jobs:
       # per-OS runners, the ubuntu jobs need GL/X11/Wayland headers, and
       # the Windows GUI binary must not flash a console window.
       native-artifacts: true
+      cgo: true
       windows-gui: true
       nfpm: true
       aur: true
