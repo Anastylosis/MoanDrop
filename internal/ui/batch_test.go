@@ -40,6 +40,7 @@ func TestRunFolder_ListsEachVideoAndSummarizes(t *testing.T) {
 	waitDo(t, doneCh)
 	waitDo(t, doneCh)
 	waitDo(t, doneCh) // summary
+	waitDo(t, doneCh) // search feature probe
 
 	texts := strings.Join(collectTexts(u.list), "\n")
 	if !strings.Contains(texts, "written") || !strings.Contains(texts, "no match") {

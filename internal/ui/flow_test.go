@@ -107,6 +107,7 @@ func TestStartVideo_NoMatchRendersStatus(t *testing.T) {
 	tapButtonOn(t, u.win, "Match without ffmpeg")
 	waitDo(t, doneCh) // "looking up..." status
 	waitDo(t, doneCh) // final: no match
+	waitDo(t, doneCh) // search feature probe
 
 	if u.status.Text != core.NoMatchMessage {
 		t.Errorf("status = %q, want %q", u.status.Text, core.NoMatchMessage)
@@ -635,6 +636,7 @@ func TestStartVideo_MultiFileDropPairsVideoAndSubtitle(t *testing.T) {
 	tapButtonOn(t, u.win, "Match without ffmpeg")
 	waitDo(t, doneCh) // "looking up..."
 	waitDo(t, doneCh) // final: no match
+	waitDo(t, doneCh) // search feature probe
 
 	if !strings.Contains(strings.Join(collectTexts(u.win.Content()), "\n"), "whatever-i-called-it.srt") {
 		t.Error("explicitly dropped subtitle must be offered for sharing even with an unconventional name")
