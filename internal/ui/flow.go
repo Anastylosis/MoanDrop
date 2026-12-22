@@ -124,18 +124,31 @@ func (u *appUI) runMatch(gen int, path, ffmpeg, ffprobe string) {
 		}
 
 		candidates := core.RankCandidates(releases, fp, false)
+		hidden := 0
+		if u.app.Preferences().Bool(prefHideGenerated) {
+			candidates, hidden = core.HideGenerated(candidates)
+		}
 		fyne.Do(func() {
 			if gen != u.matchGen {
 				return
 			}
 			u.setBusy(false)
+			if len(candidates) == 0 && hidden > 0 {
+				u.setStatus(core.HiddenGeneratedNote(hidden) + "; nothing else matched. File > Settings shows them.")
+				u.offerSearch(path)
+				return
+			}
 			if len(candidates) == 0 {
 				u.setStatus(core.NoMatchMessage)
 				showNoMatch(u.win, fp.PHash != nil)
 				u.offerSearch(path)
 				return
 			}
-			u.setStatus(fmt.Sprintf("found %d candidate(s)", len(candidates)))
+			status := fmt.Sprintf("found %d candidate(s)", len(candidates))
+			if hidden > 0 {
+				status += "; " + core.HiddenGeneratedNote(hidden)
+			}
+			u.setStatus(status)
 			u.renderCandidates(BuildCandidateRows(candidates))
 		})
 	}()

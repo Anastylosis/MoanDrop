@@ -71,6 +71,8 @@ type SearchOutcome struct {
 	Truncated bool        `json:"truncated"`
 	// Weak counts results dropped for sharing too few words with the query.
 	Weak int `json:"weak,omitempty"`
+	// Hidden counts tracks HideGenerated left out.
+	Hidden int `json:"hidden_generated,omitempty"`
 }
 
 // SearchWeakNote says how many loose results were left out.

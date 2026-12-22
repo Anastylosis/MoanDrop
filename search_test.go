@@ -38,7 +38,7 @@ func searchTestServer(t *testing.T, features []string) *httptest.Server {
 func TestRunSearch_ListsReleases(t *testing.T) {
 	searchTestServer(t, []string{core.FeatureSearch})
 	out := captureStdout(t, func() {
-		if err := runSearch(context.Background(), "some scene", "", "", 0, false); err != nil {
+		if err := runSearch(context.Background(), "some scene", "", "", 0, false, false); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -53,7 +53,7 @@ func TestRunSearch_WritesChosenTrack(t *testing.T) {
 	searchTestServer(t, []string{core.FeatureSearch})
 	video := filepath.Join(t.TempDir(), "scene.mp4")
 	out := captureStdout(t, func() {
-		if err := runSearch(context.Background(), "some scene", "en", video, 0, false); err != nil {
+		if err := runSearch(context.Background(), "some scene", "en", video, 0, false, false); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -67,14 +67,14 @@ func TestRunSearch_WritesChosenTrack(t *testing.T) {
 
 func TestRunSearch_RefusesWithoutFeature(t *testing.T) {
 	searchTestServer(t, nil)
-	err := runSearch(context.Background(), "x", "", "", 0, false)
+	err := runSearch(context.Background(), "x", "", "", 0, false, false)
 	if err == nil || err.Error() != core.SearchUnsupportedNotice {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestRunSearch_TrackNeedsWrite(t *testing.T) {
-	if err := runSearch(context.Background(), "x", "", "", 5, false); err == nil {
+	if err := runSearch(context.Background(), "x", "", "", 5, false, false); err == nil {
 		t.Error("want an error")
 	}
 }

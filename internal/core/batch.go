@@ -98,6 +98,7 @@ type BatchOptions struct {
 	AllLangs        bool
 	Write           bool
 	Overwrite       bool
+	HideGenerated   bool
 	Jobs            int
 	FFmpeg, FFprobe string
 	Fingerprint     func(ctx context.Context, path string) (Fingerprint, error)
@@ -265,6 +266,12 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	candidates := RankCandidates(releases, fp, false)
 	if len(candidates) == 0 {
 		return BatchResult{Status: BatchNoMatch}
+	}
+	if opts.HideGenerated {
+		first := candidates[0].Release.ID
+		if candidates, _ = HideGenerated(candidates); len(candidates) == 0 {
+			return BatchResult{Status: BatchNoMatch, ReleaseID: first, Detail: OnlyGeneratedNote}
+		}
 	}
 	top, ok := ConfidentMatch(candidates)
 	if !ok {

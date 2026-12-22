@@ -61,15 +61,19 @@ func (u *appUI) runSearch(videoPath, query, lang string, results *fyne.Container
 	u.setBusy(true)
 	u.setStatus("searching...")
 	c := client.New(serverURL(u.app.Preferences()), "")
+	hide := u.app.Preferences().Bool(prefHideGenerated)
 	go func() {
 		out, err := core.Search(context.Background(), c, query, lang, u.busyNotice(gen))
+		if hide {
+			out = out.HideGenerated()
+		}
 		fyne.Do(func() {
 			u.searchBusy = false
 			if gen != u.matchGen {
 				return
 			}
 			u.setBusy(false)
-			u.setStatus("")
+			u.setStatus(core.HiddenGeneratedNote(out.Hidden))
 			if err != nil {
 				showError(u.win, err)
 				return

@@ -19,6 +19,7 @@ const (
 	prefCloseBehavior = "close-behavior"
 	prefAuthorship    = "share-authorship"
 	prefBatchLangs    = "batch-langs"
+	prefHideGenerated = "hide-generated"
 )
 
 // closeBehaviorHide/closeBehaviorQuit are the two SetCloseIntercept

@@ -19,6 +19,7 @@ func searchCmd() *cobra.Command {
 		writeTo   string
 		trackID   int64
 		overwrite bool
+		skipGen   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "search <query...>",
@@ -31,17 +32,18 @@ With --write <video>, downloads one track beside that video: name it with
 found this way was timed against some other file, so its sync is unknown.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSearch(cmd.Context(), strings.Join(args, " "), lang, writeTo, trackID, overwrite)
+			return runSearch(cmd.Context(), strings.Join(args, " "), lang, writeTo, trackID, overwrite, skipGen)
 		},
 	}
 	cmd.Flags().StringVar(&lang, "lang", "", "only releases with a track in this language")
+	cmd.Flags().BoolVar(&skipGen, "skip-generated", false, "leave out machine-generated subtitles")
 	cmd.Flags().StringVar(&writeTo, "write", "", "download a track beside this video")
 	cmd.Flags().Int64Var(&trackID, "track", 0, "with --write: the track id to download")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "with --write: replace an existing sidecar (default: refuse)")
 	return cmd
 }
 
-func runSearch(ctx context.Context, query, lang, writeTo string, trackID int64, overwrite bool) error {
+func runSearch(ctx context.Context, query, lang, writeTo string, trackID int64, overwrite, skipGen bool) error {
 	if writeTo == "" && (trackID != 0 || overwrite) {
 		return fmt.Errorf("--track and --overwrite only apply with --write <video>")
 	}
@@ -52,6 +54,11 @@ func runSearch(ctx context.Context, query, lang, writeTo string, trackID int64, 
 	out, err := core.Search(ctx, c, query, lang, printBusy)
 	if err != nil {
 		return err
+	}
+	if skipGen {
+		if out = out.HideGenerated(); out.Hidden > 0 {
+			fmt.Fprintln(os.Stderr, core.HiddenGeneratedNote(out.Hidden))
+		}
 	}
 	if flagJSON && writeTo == "" {
 		enc := json.NewEncoder(os.Stdout)

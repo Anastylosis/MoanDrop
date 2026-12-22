@@ -28,6 +28,7 @@ func matchCmd() *cobra.Command {
 		exact     bool
 		noPhash   bool
 		jobs      int
+		skipGen   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "match <video|folder>...",
@@ -49,12 +50,12 @@ rate-limited), 2 if no video could be resolved.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isBatchArgs(args) {
-				return runBatch(cmd.Context(), args, langs, write, overwrite, allLangs, exact, noPhash, jobs)
+				return runBatch(cmd.Context(), args, langs, write, overwrite, allLangs, exact, noPhash, skipGen, jobs)
 			}
 			if len(args) != 1 {
 				return fmt.Errorf("expected one video")
 			}
-			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash)
+			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash, skipGen)
 		},
 	}
 	cmd.Flags().StringSliceVar(&langs, "lang", nil, "language(s) to download, in preference order (e.g. --lang en,de)")
@@ -63,6 +64,7 @@ rate-limited), 2 if no video could be resolved.`,
 	cmd.Flags().BoolVar(&allLangs, "all-languages", false, "with --write: write every language the match has")
 	cmd.Flags().BoolVar(&exact, "exact", false, "send full fingerprints for a wider fuzzy search (trades the private bucketed lookup for more reach)")
 	cmd.Flags().BoolVar(&noPhash, "no-phash", false, "skip ffmpeg entirely; byte-identical (oshash) matches only")
+	cmd.Flags().BoolVar(&skipGen, "skip-generated", false, "leave out machine-generated subtitles")
 	cmd.Flags().IntVar(&jobs, "jobs", 2, "folders: how many videos to fingerprint at once")
 	return cmd
 }
@@ -96,7 +98,7 @@ func isBatchArgs(args []string) bool {
 	return err == nil && info.IsDir()
 }
 
-func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLangs, exact, noPhash bool, jobs int) error {
+func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, jobs int) error {
 	if exact {
 		return fmt.Errorf("--exact works on a single file, not a folder")
 	}
@@ -129,7 +131,7 @@ func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLa
 	sum := core.RunBatch(ctx, client.New(flagServer, flagToken), videos, core.BatchOptions{
 		Langs: langs, AllLangs: allLangs, Write: write, Overwrite: overwrite,
 		Jobs: jobs, FFmpeg: ffmpeg, FFprobe: ffprobe,
-		OnBusy: printBusy,
+		HideGenerated: skipGen, OnBusy: printBusy,
 		OnResult: func(r core.BatchResult) {
 			if !flagJSON {
 				fmt.Println(r.Line())
@@ -153,7 +155,7 @@ func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLa
 	return nil
 }
 
-func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash bool) error {
+func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool) error {
 	var ffmpeg, ffprobe string
 	if !noPhash {
 		var err error
@@ -184,6 +186,13 @@ func runMatch(ctx context.Context, videoPath string, langs []string, write, over
 	}
 
 	candidates := core.RankCandidates(releases, fp, exact)
+	if skipGen {
+		var hidden int
+		candidates, hidden = core.HideGenerated(candidates)
+		if hidden > 0 {
+			fmt.Fprintln(os.Stderr, core.HiddenGeneratedNote(hidden))
+		}
+	}
 	if len(candidates) == 0 {
 		if flagJSON {
 			fmt.Println("[]")

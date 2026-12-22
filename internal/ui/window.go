@@ -225,6 +225,9 @@ func (u *appUI) promptSettings() {
 	closeGroup := widget.NewRadioGroup([]string{closeBehaviorHideLabel, closeBehaviorQuitLabel}, nil)
 	closeGroup.SetSelected(closeBehaviorLabel(closeBehavior(p)))
 
+	hideGenerated := widget.NewCheck(core.HideGeneratedLabel, nil)
+	hideGenerated.SetChecked(p.Bool(prefHideGenerated))
+
 	content := container.NewVBox(
 		widget.NewLabelWithStyle("Server", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		serverEntry,
@@ -232,6 +235,8 @@ func (u *appUI) promptSettings() {
 		tokenMsg,
 		accountButtons,
 		tokenEntry,
+		widget.NewLabelWithStyle("Results", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		hideGenerated,
 		widget.NewLabelWithStyle("When the window is closed", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		closeGroup,
 	)
@@ -246,6 +251,7 @@ func (u *appUI) promptSettings() {
 		}
 		setServerURL(p, url)
 		setToken(p, tokenEntry.Text)
+		p.SetBool(prefHideGenerated, hideGenerated.Checked)
 		setCloseBehavior(p, closeBehaviorFromLabel(closeGroup.Selected))
 		// Takes effect immediately rather than waiting for the next launch.
 		applyCloseBehavior(u.app, u.win)

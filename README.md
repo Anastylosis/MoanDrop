@@ -185,6 +185,9 @@ it with `--track <id>`, or give `--lang` when exactly one listed track fits.
 A track found this way was timed against some other file, so its sync is
 unknown and the output says so. Exit code `2` when nothing is found.
 
+`--skip-generated` on `match` and `search` leaves out machine-generated
+subtitles; how many were left out goes to stderr.
+
 Rate limits are cooperative: on a `429` lookups and downloads wait for the
 `Retry-After` the server named (else a short doubling backoff) and retry, up
 to 4 times, printing "server busy, retrying" to stderr (the window shows it
@@ -232,7 +235,9 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   only for sharing and voting — finding and downloading stay anonymous),
   and what closing the window does — hide to the system tray (the
   default) or quit outright, for desktops where the tray icon doesn't
-  show (see Tray, below). All three save for next launch, and the
+  show (see Tray, below). **Hide machine-generated subtitles** (off by
+  default) applies to results, search and folder runs; the window says how
+  many it hid. All of it saves for next launch, and the
   close-behavior choice takes effect immediately.
 - **Results**: each card is titled by the database's own display title
   when it has one (curated, or derived from a cleaned upload filename),
