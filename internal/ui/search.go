@@ -14,14 +14,15 @@ import (
 	"github.com/Anastylosis/MoanSubs/client"
 )
 
-// offerSearch adds the search box after a no-match, only on a node that has the feature.
-func (u *appUI) offerSearch(videoPath string) {
+// offerSearch adds the search box after a no-match, and the way to ask for a
+// subtitle when fp allows it, each only on a node that has the feature.
+func (u *appUI) offerSearch(videoPath string, fp core.Fingerprint) {
 	u.withFeature(core.FeatureSearch, func(supported bool) {
-		if !supported {
-			return
+		if supported {
+			u.list.Add(u.searchPanel(videoPath))
+			u.list.Refresh()
 		}
-		u.list.Add(u.searchPanel(videoPath))
-		u.list.Refresh()
+		u.offerRequest(videoPath, fp)
 	})
 }
 

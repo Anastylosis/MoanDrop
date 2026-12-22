@@ -224,6 +224,11 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   Results list releases with a
   Download button per track. A track found this way was timed against some
   other file, so the window says its sync is unknown.
+- **Ask for subtitles…** (nodes with the `requests` feature): the same place
+  lets you put the video on the node's public list of wanted subtitles. You
+  see and can edit or clear the title first, since everyone can read it. It
+  sends the video's full fingerprints and duration, and needs ffmpeg and an
+  account token. Your account page shows when a subtitle arrives.
 - **First run**: a one-time 18+ confirmation, matching the server's own
   age gate on every human-facing page. Declining exits the app; accepting
   is remembered.
@@ -416,6 +421,8 @@ best-effort. Issues and patches welcome on GitHub.
 ## Privacy & scope
 
 - Lookups are anonymous; no account, no cookies, no telemetry.
+- Asking for a subtitle, like sharing one, does send full fingerprints, tied
+  to your account.
 - The default lookup never sends full fingerprints (`--exact` opts into a
   wider server-side search that does).
 - MoanDrop is a client for moansubs.org (or your own node via `--server`).

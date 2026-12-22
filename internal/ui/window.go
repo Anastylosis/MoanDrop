@@ -43,6 +43,7 @@ type appUI struct {
 	fitPrompt    *fyne.Container
 	fitBusy      bool
 	detailsBusy  bool
+	requestBusy  bool
 	// features caches the once-per-run GET /api/v1/version feature probe
 	// (see withFeature); featuresProbed distinguishes "not yet asked" from
 	// "asked, and the node advertises nothing". UI goroutine only.

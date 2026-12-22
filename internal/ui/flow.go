@@ -135,13 +135,13 @@ func (u *appUI) runMatch(gen int, path, ffmpeg, ffprobe string) {
 			u.setBusy(false)
 			if len(candidates) == 0 && hidden > 0 {
 				u.setStatus(core.HiddenGeneratedNote(hidden) + "; nothing else matched. File > Settings shows them.")
-				u.offerSearch(path)
+				u.offerSearch(path, core.Fingerprint{})
 				return
 			}
 			if len(candidates) == 0 {
 				u.setStatus(core.NoMatchMessage)
 				showNoMatch(u.win, fp.PHash != nil)
-				u.offerSearch(path)
+				u.offerSearch(path, fp)
 				return
 			}
 			status := fmt.Sprintf("found %d candidate(s)", len(candidates))
