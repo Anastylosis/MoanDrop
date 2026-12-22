@@ -27,6 +27,11 @@ jobs:
     with:
       binary-name: moandrop
       main-package: .
+      check-tidy: true
+      check-homebrew-formula: true
+      # The binary ships the Go version go.mod names, so a known vulnerability
+      # it can reach fails CI.
+      vulncheck-fail: true
       # A desktop tool: it must build and test on every OS it ships for,
       # not just the maintainer's.
       platform-tests: true
