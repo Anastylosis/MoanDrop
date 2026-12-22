@@ -50,6 +50,7 @@ type appUI struct {
 	featuresProbed bool
 	shareBusy      bool
 	searchBusy     bool
+	previewBusy    bool
 
 	// votes remembers this session's own cast votes by trackID (1 or -1) —
 	// only enough to decide whether a row shows the +1/-1 buttons or the
@@ -387,6 +388,7 @@ func (u *appUI) trackRowWidget(tr TrackRow) fyne.CanvasObject {
 			u.pickSubtitleToRevise(tr)
 		}))
 	}
+	acts.Add(widget.NewButton(previewButtonText, func() { u.openPreview(u.videoPath, tr) }))
 	acts.Add(dl)
 	return container.NewBorder(nil, nil, container.NewVBox(head, sub), acts)
 }

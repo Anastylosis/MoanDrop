@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
 	"github.com/Anastylosis/MoanSubs/client"
@@ -12,10 +13,11 @@ import (
 type TrackRow struct {
 	Track      client.TrackSummary
 	ForRelease int64
-	Badge      string // core.LabelGenerated/LabelDeclaredGenerated, or "" for a human-made track
-	Tooltip    string // core.GeneratedExplainer when Badge is set
-	Credit     string // core.CreditLine of the track's public credit, "" when none
-	FromSearch bool   // found by title, so its sync is unknown
+	Badge      string        // core.LabelGenerated/LabelDeclaredGenerated, or "" for a human-made track
+	Tooltip    string        // core.GeneratedExplainer when Badge is set
+	Credit     string        // core.CreditLine of the track's public credit, "" when none
+	FromSearch bool          // found by title, so its sync is unknown
+	Shift      time.Duration // chosen in the preview; applied when saving
 }
 
 // CandidateRow is one release offered to the user; its evidence wording is

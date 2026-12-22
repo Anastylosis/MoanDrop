@@ -156,5 +156,6 @@ func (u *appUI) searchTrackRowWidget(videoPath string, tr TrackRow) fyne.CanvasO
 	sub.Add(monoLabel(voteCountsText(tr.Track.Up, tr.Track.Down)))
 	dl := widget.NewButtonWithIcon("Download", theme.DownloadIcon(), func() { u.downloadTrackTo(videoPath, tr) })
 	dl.Importance = widget.HighImportance
-	return container.NewBorder(nil, nil, container.NewVBox(head, sub), dl)
+	preview := widget.NewButton(previewButtonText, func() { u.openPreview(videoPath, tr) })
+	return container.NewBorder(nil, nil, container.NewVBox(head, sub), container.NewHBox(preview, dl))
 }

@@ -178,7 +178,7 @@ func (u *appUI) attemptDownload(c *client.Client, videoPath string, tr TrackRow,
 	go func() {
 		var res core.DownloadResult
 		err := core.WithRetry429(context.Background(), u.busyNotice(gen), func() (derr error) {
-			res, derr = core.DownloadTrack(context.Background(), c, videoPath, tr.Track.ID, tr.ForRelease, tr.Track.Lang, overwrite)
+			res, derr = core.DownloadTrackShifted(context.Background(), c, videoPath, tr.Track.ID, tr.ForRelease, tr.Track.Lang, tr.Shift, overwrite)
 			return derr
 		})
 		if err != nil {
@@ -215,7 +215,9 @@ func (u *appUI) attemptDownload(c *client.Client, videoPath string, tr TrackRow,
 				msg += "\n" + core.SearchSyncUnknown
 			}
 			u.setStatus(msg)
-			if gen == u.matchGen {
+			// A verdict on a hand-shifted file would say nothing about the
+			// timing the server served.
+			if gen == u.matchGen && tr.Shift == 0 {
 				u.offerFitPrompt(tr)
 			}
 		})

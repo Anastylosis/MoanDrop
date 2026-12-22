@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Anastylosis/MoanSubs/client"
 )
@@ -69,12 +70,18 @@ type DownloadResult struct {
 	Created   bool // false means an existing sidecar was replaced
 	Generated bool
 	Lang      CaptionLang
+	Shift     time.Duration // applied here, on top of any shift of the server's
 }
 
 // DownloadTrack fetches trackID — retimed for forRelease when nonzero, the
 // sibling-download path (RankCandidates' SiblingOf) — and writes it beside
 // videoPath, refusing to overwrite an existing sidecar unless overwrite is set.
 func DownloadTrack(ctx context.Context, c *client.Client, videoPath string, trackID, forRelease int64, langTag string, overwrite bool) (DownloadResult, error) {
+	return DownloadTrackShifted(ctx, c, videoPath, trackID, forRelease, langTag, 0, overwrite)
+}
+
+// DownloadTrackShifted is DownloadTrack with every line moved by shift.
+func DownloadTrackShifted(ctx context.Context, c *client.Client, videoPath string, trackID, forRelease int64, langTag string, shift time.Duration, overwrite bool) (DownloadResult, error) {
 	lang, err := ResolveCaptionLang(langTag)
 	if err != nil {
 		return DownloadResult{}, err
@@ -83,11 +90,15 @@ func DownloadTrack(ctx context.Context, c *client.Client, videoPath string, trac
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("downloading track %d: %w", trackID, err)
 	}
-	path, created, err := WriteSidecar(videoPath, lang, track.Body, overwrite)
+	body, err := ShiftSRT(track.Body, shift)
 	if err != nil {
 		return DownloadResult{}, err
 	}
-	return DownloadResult{Path: path, Created: created, Generated: track.Generated, Lang: lang}, nil
+	path, created, err := WriteSidecar(videoPath, lang, body, overwrite)
+	if err != nil {
+		return DownloadResult{}, err
+	}
+	return DownloadResult{Path: path, Created: created, Generated: track.Generated, Lang: lang, Shift: shift}, nil
 }
 
 // Verb is the CLI's "wrote"/"replaced" choice, exposed so the GUI's success
@@ -105,6 +116,9 @@ func (r DownloadResult) Note() string {
 	note := ""
 	if r.Generated {
 		note = "  (AI-generated subtitle)"
+	}
+	if r.Shift != 0 {
+		note += fmt.Sprintf("  (shifted by %s)", FormatShift(r.Shift))
 	}
 	if r.Lang.Normalized {
 		note += fmt.Sprintf("  (%s stored as %s — sidecar names take bare language codes)", r.Lang.Original, r.Lang.Base)

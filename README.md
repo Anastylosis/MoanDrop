@@ -247,6 +247,15 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
 - **Download**: click a track to write its sidecar beside the video. An
   existing sidecar is never replaced silently — a confirmation dialog asks
   first, same as `--overwrite` gates it on the CLI.
+- **Preview**: see a few lines from near the start, the middle and the end
+  of a track before downloading it, with how many lines it has, when the
+  last one ends and the longest stretch without text. Next to them are three
+  frames from your own video, taken where those lines would show; the frames
+  are read locally and need ffmpeg. If text and picture don't belong
+  together, **Shift by** moves the subtitle earlier or later, and
+  **Download** writes it shifted. The subtitle on the server stays as it is.
+  A preview is not counted as a download, and needs a node with the
+  `preview` feature.
 - **Vote**: every track has +1/-1 buttons — voting on the best cut of a
   scene helps it rise for the next person who looks it up. Voting needs an
   account token, prompted for on the spot if Settings hasn't set one yet;
