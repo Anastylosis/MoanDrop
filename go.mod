@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	fyne.io/fyne/v2 v2.8.5
-	github.com/Anastylosis/MoanSubs v0.7.0
+	github.com/Anastylosis/MoanSubs v0.8.0
 	github.com/Anastylosis/mediahash v0.1.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/text v0.45.0
