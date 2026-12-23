@@ -133,7 +133,8 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 	fingerprint := opts.Fingerprint
 	if fingerprint == nil {
 		fingerprint = func(ctx context.Context, p string) (Fingerprint, error) {
-			return FingerprintFile(ctx, opts.FFmpeg, opts.FFprobe, p)
+			// One frame at a time: Jobs videos run at once already.
+			return fingerprintFile(ctx, opts.FFmpeg, opts.FFprobe, p, 1, nil)
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)

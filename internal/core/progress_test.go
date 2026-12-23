@@ -13,7 +13,7 @@ import (
 func fakeMedia(t *testing.T) (ffmpeg, ffprobe, video string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("frame progress is not wired on windows")
+		t.Skip("the stand-in programs are shell scripts")
 	}
 	dir := t.TempDir()
 	bmp := []byte{

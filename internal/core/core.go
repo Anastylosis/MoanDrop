@@ -14,10 +14,10 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 
 	"github.com/Anastylosis/MoanSubs/hash"
 	"github.com/Anastylosis/mediahash/oshash"
-	"github.com/Anastylosis/mediahash/videophash"
 )
 
 // Fingerprint identifies one local video file the way Stash records it:
@@ -39,9 +39,15 @@ func FingerprintFile(ctx context.Context, ffmpegPath, ffprobePath, videoPath str
 }
 
 // FingerprintFileProgress is FingerprintFile with an optional onFrame hook,
-// called once per sampled frame (done = 1..PhashFrames, in order) from a
-// background goroutine. Results are identical with or without the hook.
+// told how many of the PhashFrames are done, one call at a time and never a
+// smaller number, from a background goroutine. Results are identical with or
+// without the hook.
 func FingerprintFileProgress(ctx context.Context, ffmpegPath, ffprobePath, videoPath string, onFrame func(done int)) (Fingerprint, error) {
+	return fingerprintFile(ctx, ffmpegPath, ffprobePath, videoPath, min(4, runtime.NumCPU()), onFrame)
+}
+
+// fingerprintFile takes the given number of frames at a time.
+func fingerprintFile(ctx context.Context, ffmpegPath, ffprobePath, videoPath string, workers int, onFrame func(done int)) (Fingerprint, error) {
 	osh, err := oshash.FromFile(videoPath)
 	if err != nil {
 		return Fingerprint{}, err
@@ -56,16 +62,12 @@ func FingerprintFileProgress(ctx context.Context, ffmpegPath, ffprobePath, video
 		return fp, nil
 	}
 
-	d, err := videophash.Duration(ctx, ffprobePath, videoPath)
+	r, err := hashVideo(ctx, ffmpegPath, ffprobePath, videoPath, workers, onFrame)
 	if err != nil {
 		return Fingerprint{}, err
 	}
-	p, err := generateCounting(ctx, ffmpegPath, videoPath, d, onFrame)
-	if err != nil {
-		return Fingerprint{}, err
-	}
-	ph := hash.PHash(p)
+	ph := hash.PHash(r.Hash)
 	fp.PHash = &ph
-	fp.DurationMs = int64(math.Round(d * 1000))
+	fp.DurationMs = int64(math.Round(r.Duration * 1000))
 	return fp, nil
 }
