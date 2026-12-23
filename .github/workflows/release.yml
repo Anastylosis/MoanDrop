@@ -32,6 +32,18 @@ jobs:
       # The category must already exist on the repo (Discussions on), or
       # finalizing the release fails after the artifacts are built.
       discussion-category: Announcements
+      install-instructions: |
+        ```sh
+        yay -S moandrop                          # Arch Linux (AUR)
+        sudo apt install ./moandrop_*_amd64.deb  # Debian / Ubuntu
+        sudo dnf install ./moandrop-*.x86_64.rpm # Fedora / RHEL
+        brew install anastylosis/tap/moandrop    # Homebrew, on Linux or macOS
+        ```
+
+        Or unpack the archive for your system and run `moandrop`. Windows and macOS
+        block it the first time, as it is not signed: the
+        [README](https://github.com/Anastylosis/MoanDrop/blob/${{ github.ref_name }}/README.md#install)
+        says how to open it.
       # Fyne's OpenGL bindings are cgo: binaries must be built on native
       # per-OS runners, the ubuntu jobs need GL/X11/Wayland headers, and
       # the Windows GUI binary must not flash a console window.
