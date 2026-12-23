@@ -1,0 +1,67 @@
+name: Bug report
+description: A wrong or missing subtitle, or another bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: >-
+        And what you expected instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - Window
+        - Command line
+        - Shell integration (the file manager menu)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: >-
+        The command, or what you clicked.
+      placeholder: |
+        moandrop match --lang en "Some Scene (1080p).mp4"
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: >-
+        What it printed or showed. For a wrong match, what `match --json` says about the file. Remove your token, and names you would rather not share.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: >-
+        Output of `moandrop --version`.
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: System and install method
+      description: >-
+        Such as Windows 11 with the zip, macOS with Homebrew, or Arch with the AUR package.
+    validations:
+      required: true
+
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: >-
+        Which one, if not moansubs.org.
