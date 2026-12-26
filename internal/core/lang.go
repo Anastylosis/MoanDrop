@@ -53,7 +53,8 @@ func baseSubtag(tag string) (string, error) {
 		return "", err
 	}
 	b, conf := t.Base()
-	if conf == language.No {
+	// Less than High is a guess: x/text reads "und" as English.
+	if conf < language.High {
 		return "", fmt.Errorf("no identifiable base language in %q", tag)
 	}
 	return b.String(), nil
