@@ -286,6 +286,37 @@ func TestRunPush_RevisesConflictReadsInPlainWords(t *testing.T) {
 	}
 }
 
+func TestRunPush_KindFromNameFlagAndOldNode(t *testing.T) {
+	for _, c := range []struct {
+		name, flag string
+		features   []string
+		want       string
+	}{
+		{"s.en.sdh.srt", "", []string{core.FeatureKinds}, core.KindSDH},
+		{"s.en.sdh.srt", core.KindCC, []string{core.FeatureKinds}, core.KindCC},
+		{"s.en.srt", "", []string{core.FeatureKinds}, ""},
+		{"s.en.sdh.srt", "", nil, ""},
+		{"s.en.srt", core.KindForced, nil, ""},
+	} {
+		srv, got := revisionNode(t, c.features, client.UploadResult{TrackID: 1, ReleaseID: 2}, http.StatusOK)
+		video, sub := revisionFiles(t)
+		named := filepath.Join(filepath.Dir(sub), c.name)
+		if err := os.Rename(sub, named); err != nil {
+			t.Fatal(err)
+		}
+		flagServer, flagToken = srv.URL, "tok"
+		t.Cleanup(func() { flagServer, flagToken = "", "" })
+		captureStdout(t, func() {
+			if err := runPush(context.Background(), video, named, "", true, core.PushOptions{Kind: c.flag}); err != nil {
+				t.Error(err)
+			}
+		})
+		if got.Kind != c.want || got.Lang != "en" {
+			t.Errorf("%+v: server saw kind %q lang %q", c, got.Kind, got.Lang)
+		}
+	}
+}
+
 func TestRunPush_SceneDetailsReachTheServer(t *testing.T) {
 	var got client.UploadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

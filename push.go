@@ -21,6 +21,8 @@ func pushCmd() *cobra.Command {
 		authorship string
 		generated  bool
 		revises    int64
+		kind       string
+		kindLabel  string
 		scene      core.SceneDetails
 	)
 	cmd := &cobra.Command{
@@ -32,7 +34,7 @@ everyone else with the same video can find it. Needs an account token
 (--token or MOANDROP_TOKEN); create an account at <server>/register and\ncopy the token from <server>/me.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPush(cmd.Context(), args[0], args[1], lang, noPhash, core.PushOptions{Authorship: authorship, Generated: generated, Supersedes: revises, SceneDetails: scene})
+			return runPush(cmd.Context(), args[0], args[1], lang, noPhash, core.PushOptions{Authorship: authorship, Generated: generated, Supersedes: revises, Kind: kind, KindLabel: kindLabel, SceneDetails: scene})
 		},
 	}
 	cmd.Flags().StringVar(&lang, "lang", "", "subtitle language (default: read from a <stem>.<lang>.srt filename)")
@@ -40,6 +42,8 @@ everyone else with the same video can find it. Needs an account token
 	cmd.Flags().StringVar(&authorship, "authorship", "", "who made it: "+strings.Join(authorshipHelp(), "; ")+" (default: say nothing — the server assumes shared)")
 	cmd.Flags().BoolVar(&generated, "generated", false, "declare "+core.GeneratedDeclarationLabel)
 	cmd.Flags().Int64Var(&revises, "revises", 0, "upload as a corrected version of this track id (must be the latest version, same video and language)")
+	cmd.Flags().StringVar(&kind, "kind", "", "what kind of subtitle it is: "+strings.Join(core.KindOrder, ", ")+" (default: read from a <stem>.<lang>.sdh.srt, .cc or .forced filename)")
+	cmd.Flags().StringVar(&kindLabel, "kind-label", "", "with --kind other: a few words saying what it is")
 	addSceneFlags(cmd, &scene)
 	return cmd
 }
@@ -60,6 +64,9 @@ func runPush(ctx context.Context, videoPath, subPath, lang string, noPhash bool,
 	if err := opts.Validate(); err != nil {
 		return fmt.Errorf("--date: %w", err)
 	}
+	if err := core.ValidateKind(opts.Kind, opts.KindLabel); err != nil {
+		return err
+	}
 	if opts.Supersedes < 0 {
 		return fmt.Errorf("--revises %d: want a track id", opts.Supersedes)
 	}
@@ -69,6 +76,11 @@ func runPush(ctx context.Context, videoPath, subPath, lang string, noPhash bool,
 			return fmt.Errorf("cannot tell the subtitle's language from %q — pass --lang (e.g. --lang en)", filepath.Base(subPath))
 		}
 		fmt.Fprintf(os.Stderr, "language %s (from the filename; --lang overrides)\n", lang)
+	}
+
+	stated := opts.Kind != ""
+	if !stated {
+		opts.Kind = core.InferSidecarKind(subPath)
 	}
 
 	body, err := core.ReadSubtitle(subPath)
@@ -87,6 +99,21 @@ func runPush(ctx context.Context, videoPath, subPath, lang string, noPhash bool,
 		}
 		if !ok {
 			return errors.New(core.RevisionsUnsupportedMessage)
+		}
+	}
+
+	if opts.Kind != "" {
+		ok, err := core.HasFeature(ctx, client.New(flagServer, ""), core.FeatureKinds)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if stated {
+				fmt.Fprintln(os.Stderr, core.KindsUnsupportedNote)
+			}
+			opts.Kind, opts.KindLabel = "", ""
+		} else if !stated {
+			fmt.Fprintf(os.Stderr, "kind %s (from the filename; --kind overrides)\n", opts.Kind)
 		}
 	}
 

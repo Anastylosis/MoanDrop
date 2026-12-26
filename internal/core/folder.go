@@ -74,7 +74,9 @@ func HasSidecarFor(videoPath string, langs []string) bool {
 	}
 	have := map[string]bool{}
 	for _, s := range found {
-		if s.Lang == "" {
+		// Forced subtitles only cover the foreign-language lines, so a video
+		// with nothing else still wants the full ones.
+		if s.Lang == "" || s.Kind == KindForced {
 			continue
 		}
 		if b, err := baseSubtag(s.Lang); err == nil {

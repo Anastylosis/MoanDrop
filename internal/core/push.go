@@ -57,6 +57,11 @@ type PushOptions struct {
 	// Generated is the voluntary AI-generated declaration.
 	Generated  bool
 	Supersedes int64
+	// Kind is "" (say nothing: a re-upload then keeps the stored kind) or one
+	// of KindOrder; only for a node with FeatureKinds. KindLabel goes with
+	// KindOther.
+	Kind      string
+	KindLabel string
 	// SceneDetails ride the same request (feature "metadata"); zero fields are omitted.
 	SceneDetails
 }
@@ -155,6 +160,9 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 	if err := ValidateAuthorship(opts.Authorship); err != nil {
 		return PushResult{}, err
 	}
+	if err := ValidateKind(opts.Kind, opts.KindLabel); err != nil {
+		return PushResult{}, err
+	}
 	if opts.Supersedes < 0 {
 		return PushResult{}, fmt.Errorf("invalid track id %d to revise", opts.Supersedes)
 	}
@@ -179,6 +187,8 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 		Authorship: opts.Authorship,
 		Generated:  opts.Generated,
 		Supersedes: opts.Supersedes,
+		Kind:       opts.Kind,
+		KindLabel:  strings.TrimSpace(opts.KindLabel),
 		Title:      opts.Title,
 		Date:       opts.Date,
 		Studio:     opts.Studio,

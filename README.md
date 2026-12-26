@@ -138,6 +138,16 @@ label, never remove one detection already set, so nobody can declare
 their way to "human-made". Both need a node that advertises the
 `authorship` feature (moansubs 0.6.0+); an older node ignores them.
 
+`push --kind` says what kind of subtitle it is: `default`, `sdh`, `cc`,
+`forced` (only the foreign-language lines) or `other`, which needs a few words
+in `--kind-label`. Without it the kind is read from names like
+`<stem>.en.sdh.srt`, `.cc.srt` and `.forced.srt`. A correction (`--revises`)
+gets only the kind you give it, so repeat it for an SDH track.
+
+The subtitle has to be UTF-8 text. A file in an older encoding is refused,
+because its accented letters would arrive garbled; save it as UTF-8 in a text
+editor first (in Windows Notepad: Save as, Encoding: UTF-8).
+
 `push` can also say what the scene is, so others can find it by name:
 `--title`, `--date YYYY-MM-DD`, `--studio` and `--performer` (repeatable).
 Anything you leave out is simply not sent, and a node that predates scene
@@ -187,6 +197,11 @@ unknown and the output says so. Exit code `2` when nothing is found.
 
 `--skip-generated` on `match` and `search` leaves out machine-generated
 subtitles; how many were left out goes to stderr.
+
+When a language has several kinds of subtitle, `match --write` takes the
+server's first one, and a forced one only when there is nothing else;
+`--prefer-kind sdh` (or another kind) changes that. A video that only has a
+forced subtitle in your language does not count as done in a folder run.
 
 Rate limits are cooperative: on a `429` lookups and downloads wait for the
 `Retry-After` the server named (else a short doubling backoff) and retry, up
@@ -248,7 +263,8 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   default) or quit outright, for desktops where the tray icon doesn't
   show (see Tray, below). **Hide machine-generated subtitles** (off by
   default) applies to results, search and folder runs; the window says how
-  many it hid. All of it saves for next launch, and the
+  many it hid. **Where a language has several kinds, prefer** picks between
+  ordinary, SDH, CC and forced subtitles, in results and folder runs. All of it saves for next launch, and the
   close-behavior choice takes effect immediately.
 - **Results**: each card is titled by the database's own display title
   when it has one (curated, or derived from a cleaned upload filename),
@@ -259,7 +275,8 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   be credited, "by <name>". A generated track carries an "AI" badge — or
   "AI (declared)" when the only evidence is the uploader's own say-so;
   click either for the same explainer the CLI prints under a result list.
-  Human-made tracks sort first.
+  Human-made tracks sort first. Once you have chosen languages for a folder
+  run, tracks in those languages come before the others.
 - **Download**: click a track to write its sidecar beside the video. An
   existing sidecar is never replaced silently — a confirmation dialog asks
   first, same as `--overwrite` gates it on the CLI.
@@ -298,6 +315,8 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   declaration; the authorship answer is remembered as the next share's
   default, the declaration is per file. Same meanings as `push
   --authorship` and `--generated` above; an older node skips the question.
+  The same dialog asks what kind of subtitle it is, starting from the file
+  name, or from the track itself when you share a correction.
   On a node with the `metadata` feature the same dialog has optional title,
   date, studio and performers (comma-separated) fields, and a byte-identical
   match whose release has no title yet gets an **Add scene details** button

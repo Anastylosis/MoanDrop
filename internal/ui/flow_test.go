@@ -847,6 +847,25 @@ func TestReviseTrack_SendsSupersedesInTracksLanguage(t *testing.T) {
 	}
 }
 
+func TestReviseTrack_KeepsTheTracksKind(t *testing.T) {
+	noFFmpegEnv(t)
+	u, doneCh := newFlowApp(t)
+	video, sub := videoWithSidecar(t, "scene.mp4", "scene.srt")
+	srv, gotReq := revisionsServer(t, []string{"kinds", "authorship", "revisions"}, client.UploadResult{TrackID: 8, ReleaseID: 9, Revision: 2, Supersedes: 5})
+	setServerURL(u.app.Preferences(), srv.URL)
+	setToken(u.app.Preferences(), "tok")
+	u.videoPath = video
+
+	u.reviseTrack(sub, TrackRow{Track: client.TrackSummary{ID: 5, Lang: "de", Kind: core.KindSDH}})
+	waitDo(t, doneCh)
+	tapButtonOn(t, u.win, shareOptionsConfirm)
+	waitDo(t, doneCh)
+	waitDo(t, doneCh)
+	if gotReq.Supersedes != 5 || gotReq.Kind != core.KindSDH {
+		t.Errorf("server saw supersedes=%d kind=%q, want 5/sdh", gotReq.Supersedes, gotReq.Kind)
+	}
+}
+
 func TestReviseTrack_OldNodeSaysSoAndUploadsNothing(t *testing.T) {
 	u, doneCh := newFlowApp(t)
 	video, sub := videoWithSidecar(t, "scene.mp4", "scene.srt")

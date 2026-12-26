@@ -262,3 +262,24 @@ func TestPromptSettings_AccountButtonsOpenServerPages(t *testing.T) {
 		t.Errorf("opened %v, want %v", rec.opened, want)
 	}
 }
+
+func TestPromptSettings_PreferredKindIsSavedAndCleared(t *testing.T) {
+	u := newTestApp(test.NewApp())
+	p := u.app.Preferences()
+	u.promptSettings()
+	findSelect(topOverlay(u.win)).SetSelected(core.KindDescriptions[core.KindSDH])
+	tapButtonOn(t, u.win, "Save")
+	if got := preferredKind(p); got != core.KindSDH {
+		t.Fatalf("preferredKind() = %q, want sdh", got)
+	}
+	u.promptSettings()
+	sel := findSelect(topOverlay(u.win))
+	if sel.Selected != core.KindDescriptions[core.KindSDH] {
+		t.Errorf("reopened dialog shows %q", sel.Selected)
+	}
+	sel.SetSelected(noKindPreference)
+	tapButtonOn(t, u.win, "Save")
+	if got := preferredKind(p); got != "" {
+		t.Errorf("preferredKind() = %q, want none", got)
+	}
+}

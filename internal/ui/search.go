@@ -147,7 +147,7 @@ func truncatedNote(out core.SearchOutcome) string {
 
 func (u *appUI) searchTrackRowWidget(videoPath string, tr TrackRow) fyne.CanvasObject {
 	head := container.NewHBox(widget.NewLabelWithStyle(tr.Track.Lang, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
-	if k := tr.Track.Kind; k != "" && k != "default" {
+	if k := core.KindTag(tr.Track); k != "" {
 		head.Add(newChip(k, false))
 	}
 	if tr.Badge != "" {

@@ -15,6 +15,8 @@ type SidecarCandidate struct {
 	// shape itself (WriteSidecar always names a language), but a hand-made
 	// subtitle commonly does, so the caller must ask rather than assume one.
 	Lang string
+	// Kind is KindSDH, KindCC or KindForced when the name says so, else "".
+	Kind string
 }
 
 // sidecarExts are the extensions InferSidecarLang and this package's own
@@ -23,10 +25,10 @@ var sidecarExts = []string{".srt", ".vtt"}
 
 // FindSidecars lists the subtitle files already sitting next to videoPath —
 // the naming rules SidecarPath writes and InferSidecarLang reads, in
-// reverse: `<stem>.<lang>.srt` and bare `<stem>.srt`. The video itself and
-// anything with an unrelated stem or an extra name segment that isn't a
-// parseable language tag (a year, a resolution) are not sidecars and are
-// left out rather than guessed at.
+// reverse: `<stem>.<lang>.srt`, `<stem>.<lang>.<kind>.srt` and bare
+// `<stem>.srt`. Anything with an unrelated stem or another extra name segment
+// (a year, a resolution, the rest of a longer video name) is left out rather
+// than guessed at.
 func FindSidecars(videoPath string) ([]SidecarCandidate, error) {
 	dir := filepath.Dir(videoPath)
 	videoBase := filepath.Base(videoPath)
@@ -64,17 +66,23 @@ func FindSidecars(videoPath string) ([]SidecarCandidate, error) {
 			out = append(out, SidecarCandidate{Path: path})
 			continue
 		}
-		if !strings.HasPrefix(base, prefix) {
+		suffix, ok := strings.CutPrefix(base, prefix)
+		if !ok {
 			continue
 		}
-		lang := InferSidecarLang(name)
-		if lang == "" {
-			// The extra segment doesn't parse as a language (e.g. a year or
-			// a resolution tag) — not the sidecar shape, so it's left alone
-			// rather than offered with a guessed-empty language.
+		// Nothing but a language and a kind may stand between stem and
+		// extension: "scene.2.en.srt" belongs to "scene.2.mp4".
+		lang, kind := splitSidecarName(name)
+		known := 0
+		for _, s := range []string{lang, kind} {
+			if s != "" {
+				known++
+			}
+		}
+		if strings.Count(suffix, ".")+1 != known {
 			continue
 		}
-		out = append(out, SidecarCandidate{Path: path, Lang: lang})
+		out = append(out, SidecarCandidate{Path: path, Lang: lang, Kind: kind})
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })

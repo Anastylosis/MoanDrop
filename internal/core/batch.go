@@ -99,6 +99,7 @@ type BatchOptions struct {
 	Write           bool
 	Overwrite       bool
 	HideGenerated   bool
+	PreferredKind   string // breaks ties within a language; "" for none
 	Jobs            int
 	FFmpeg, FFprobe string
 	Fingerprint     func(ctx context.Context, path string) (Fingerprint, error)
@@ -287,7 +288,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	}
 
 	tracks := append([]client.TrackSummary(nil), top.Release.Tracks...)
-	SortTracksByPreference(tracks, opts.Langs)
+	SortTracksByPreference(tracks, opts.Langs, opts.PreferredKind)
 	selected := SelectTracks(tracks, opts.Langs, opts.AllLangs)
 	if len(selected) == 0 {
 		res.Status = BatchNoMatch

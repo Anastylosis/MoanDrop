@@ -195,9 +195,11 @@ func EvidenceParts(c Candidate) []string {
 	return parts
 }
 
-// SortTracksByPreference stably orders tracks language-first, so the
-// server's human-made-before-generated order survives ties. Never drops a track.
-func SortTracksByPreference(tracks []client.TrackSummary, languages []string) {
+// SortTracksByPreference stably orders tracks language-first, then by kind:
+// preferredKind ("" for none) before the rest, and forced ones last, since
+// they only cover the foreign-language lines. The server's
+// human-made-before-generated order survives ties. Never drops a track.
+func SortTracksByPreference(tracks []client.TrackSummary, languages []string, preferredKind string) {
 	langRank := func(t client.TrackSummary) int {
 		base, err := baseSubtag(t.Lang)
 		if err != nil {
@@ -210,8 +212,25 @@ func SortTracksByPreference(tracks []client.TrackSummary, languages []string) {
 		}
 		return len(languages)
 	}
+	kindRank := func(t client.TrackSummary) int {
+		kind := t.Kind
+		if kind == "" {
+			kind = KindDefault
+		}
+		switch kind {
+		case preferredKind:
+			return 0
+		case KindForced:
+			return 2
+		}
+		return 1
+	}
 	sort.SliceStable(tracks, func(i, j int) bool {
-		return langRank(tracks[i]) < langRank(tracks[j])
+		li, lj := langRank(tracks[i]), langRank(tracks[j])
+		if li != lj {
+			return li < lj
+		}
+		return kindRank(tracks[i]) < kindRank(tracks[j])
 	})
 }
 

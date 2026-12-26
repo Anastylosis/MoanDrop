@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"slices"
 
 	"fyne.io/fyne/v2"
 
@@ -20,6 +21,7 @@ const (
 	prefAuthorship    = "share-authorship"
 	prefBatchLangs    = "batch-langs"
 	prefHideGenerated = "hide-generated"
+	prefKind          = "preferred-kind"
 )
 
 // closeBehaviorHide/closeBehaviorQuit are the two SetCloseIntercept
@@ -101,4 +103,26 @@ func batchLangs(p fyne.Preferences) string {
 
 func setBatchLangs(p fyne.Preferences, v string) {
 	p.SetString(prefBatchLangs, v)
+}
+
+// preferredLangs is the folder dialog's languages once somebody has set them;
+// nil until then, so results keep the server's order.
+func preferredLangs(p fyne.Preferences) []string {
+	langs, err := parseLangs(p.String(prefBatchLangs))
+	if err != nil {
+		return nil
+	}
+	return langs
+}
+
+// preferredKind is "" for no preference.
+func preferredKind(p fyne.Preferences) string {
+	if v := p.String(prefKind); slices.Contains(core.KindOrder, v) {
+		return v
+	}
+	return ""
+}
+
+func setPreferredKind(p fyne.Preferences, v string) {
+	p.SetString(prefKind, v)
 }

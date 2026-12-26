@@ -229,6 +229,12 @@ func (u *appUI) promptSettings() {
 	hideGenerated := widget.NewCheck(core.HideGeneratedLabel, nil)
 	hideGenerated.SetChecked(p.Bool(prefHideGenerated))
 
+	kind := widget.NewSelect(append([]string{noKindPreference}, kindChoices()...), nil)
+	kind.SetSelected(noKindPreference)
+	if k := preferredKind(p); k != "" {
+		kind.SetSelected(core.KindDescriptions[k])
+	}
+
 	content := container.NewVBox(
 		widget.NewLabelWithStyle("Server", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		serverEntry,
@@ -238,6 +244,8 @@ func (u *appUI) promptSettings() {
 		tokenEntry,
 		widget.NewLabelWithStyle("Results", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		hideGenerated,
+		widget.NewLabel("Where a language has several kinds, prefer"),
+		kind,
 		widget.NewLabelWithStyle("When the window is closed", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		closeGroup,
 	)
@@ -253,6 +261,11 @@ func (u *appUI) promptSettings() {
 		setServerURL(p, url)
 		setToken(p, tokenEntry.Text)
 		p.SetBool(prefHideGenerated, hideGenerated.Checked)
+		if kind.Selected == noKindPreference {
+			setPreferredKind(p, "")
+		} else {
+			setPreferredKind(p, kindFromChoice(kind.Selected))
+		}
 		setCloseBehavior(p, closeBehaviorFromLabel(closeGroup.Selected))
 		// Takes effect immediately rather than waiting for the next launch.
 		applyCloseBehavior(u.app, u.win)
@@ -362,9 +375,7 @@ func (u *appUI) renderCandidates(rows []CandidateRow) {
 func (u *appUI) trackRowWidget(tr TrackRow) fyne.CanvasObject {
 	lang := widget.NewLabelWithStyle(tr.Track.Lang, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	head := container.NewHBox(lang)
-	// "default" is the unmarked case; every other declared kind
-	// (cc/sdh/forced/other) distinguishes same-language tracks.
-	if k := tr.Track.Kind; k != "" && k != "default" {
+	if k := core.KindTag(tr.Track); k != "" {
 		head.Add(newChip(k, false))
 	}
 	if rev := core.RevisionLabel(tr.Track.Revision); rev != "" {
@@ -475,6 +486,9 @@ func (u *appUI) sidecarRowWidget(sc core.SidecarCandidate) fyne.CanvasObject {
 	if langText == "" {
 		langText = "language unknown"
 	}
+	if sc.Kind != "" {
+		langText += ", " + sc.Kind
+	}
 	label := widget.NewLabel(fmt.Sprintf("%s (%s)", filepath.Base(sc.Path), langText))
 	share := widget.NewButtonWithIcon("Share", theme.UploadIcon(), func() {
 		u.shareSidecar(sc.Path, sc.Lang)
@@ -501,6 +515,8 @@ func (u *appUI) pickSubtitleToShare() {
 	fd.SetFilter(storage.NewExtensionFileFilter([]string{".srt", ".vtt"}))
 	fd.Show()
 }
+
+const noKindPreference = "no preference"
 
 const reviseButtonText = "Share a correction"
 

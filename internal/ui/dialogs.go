@@ -74,25 +74,29 @@ func showError(win fyne.Window, err error) {
 // "Share", which the sidecar rows behind the dialog already use.
 const shareOptionsConfirm = "Share now"
 
-// askShareOptions asks what the uploader wants to say about the subtitle
-// beyond its language: authorship (the server's closed vocabulary, worded
-// by core.AuthorshipDescriptions) and the voluntary AI-generated
-// declaration. defaultAuthorship preselects the remembered choice. onShare
-// is never called on cancel.
-func askShareOptions(win fyne.Window, subtitlePath, lang, defaultAuthorship string, onShare func(opts core.PushOptions)) {
-	askShareOptionsWithDetails(win, subtitlePath, lang, defaultAuthorship, false, onShare)
+// shareAsk is what the share-options dialog starts from: the remembered
+// authorship, and the kind the file's name or the revised track suggests.
+type shareAsk struct {
+	path, lang      string
+	authorship      string
+	kind, kindLabel string
+	withDetails     bool // the node stores scene details (feature "metadata")
+	withKind        bool // the node records kinds
 }
 
-// askShareOptionsWithDetails also offers the optional scene fields, for a
-// node that stores them (feature "metadata").
-func askShareOptionsWithDetails(win fyne.Window, subtitlePath, lang, defaultAuthorship string, withDetails bool, onShare func(opts core.PushOptions)) {
+// askShareOptions asks what the uploader wants to say about the subtitle
+// beyond its language: authorship (the server's closed vocabulary, worded
+// by core.AuthorshipDescriptions), the voluntary AI-generated declaration,
+// and, where the node takes them, its kind and the scene's details. onShare
+// is never called on cancel.
+func askShareOptions(win fyne.Window, ask shareAsk, onShare func(opts core.PushOptions)) {
 	labels := make([]string, 0, len(core.AuthorshipOrder))
 	for _, a := range core.AuthorshipOrder {
 		labels = append(labels, core.AuthorshipDescriptions[a])
 	}
 	group := widget.NewRadioGroup(labels, nil)
 	group.Required = true
-	group.SetSelected(core.AuthorshipDescriptions[defaultAuthorship])
+	group.SetSelected(core.AuthorshipDescriptions[ask.authorship])
 
 	generated := widget.NewCheck(core.GeneratedDeclarationLabel, nil)
 
@@ -101,8 +105,15 @@ func askShareOptionsWithDetails(win fyne.Window, subtitlePath, lang, defaultAuth
 		group,
 		generated,
 	)
+	var kind *kindPicker
+	if ask.withKind {
+		kind = newKindPicker(ask.kind, ask.kindLabel)
+		content.Add(widget.NewLabelWithStyle("What kind is it?", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
+		content.Add(kind.choice)
+		content.Add(kind.label)
+	}
 	var form *sceneForm
-	if withDetails {
+	if ask.withDetails {
 		form = newSceneForm()
 		content.Add(widget.NewLabelWithStyle(core.SceneDetailsHeading, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
 		for _, o := range form.objects() {
@@ -110,7 +121,7 @@ func askShareOptionsWithDetails(win fyne.Window, subtitlePath, lang, defaultAuth
 		}
 	}
 	d := dialog.NewCustomConfirm(
-		fmt.Sprintf("Share %s (%s)", filepath.Base(subtitlePath), lang),
+		fmt.Sprintf("Share %s (%s)", filepath.Base(ask.path), ask.lang),
 		shareOptionsConfirm, "Cancel", content, func(ok bool) {
 			if !ok {
 				return
@@ -118,6 +129,13 @@ func askShareOptionsWithDetails(win fyne.Window, subtitlePath, lang, defaultAuth
 			opts := core.PushOptions{
 				Authorship: authorshipFromLabel(group.Selected),
 				Generated:  generated.Checked,
+			}
+			if kind != nil {
+				opts.Kind, opts.KindLabel = kind.value()
+				if err := core.ValidateKind(opts.Kind, opts.KindLabel); err != nil {
+					showError(win, err)
+					return
+				}
 			}
 			if form != nil {
 				opts.SceneDetails = form.details()
@@ -129,6 +147,63 @@ func askShareOptionsWithDetails(win fyne.Window, subtitlePath, lang, defaultAuth
 			onShare(opts)
 		}, win)
 	d.Show()
+}
+
+// kindPicker is the kind choice plus the label only "other" takes.
+type kindPicker struct {
+	choice  *widget.Select
+	label   *widget.Entry
+	initial string
+}
+
+const kindLabelPlaceholder = "e.g. commentary"
+
+func newKindPicker(kind, label string) *kindPicker {
+	k := &kindPicker{label: widget.NewEntry(), initial: kind}
+	k.label.SetPlaceHolder(kindLabelPlaceholder)
+	k.label.SetText(label)
+	k.choice = widget.NewSelect(kindChoices(), func(chosen string) {
+		if kindFromChoice(chosen) == core.KindOther {
+			k.label.Show()
+		} else {
+			k.label.Hide()
+		}
+	})
+	if kind == "" {
+		kind = core.KindDefault
+	}
+	k.choice.SetSelected(core.KindDescriptions[kind])
+	return k
+}
+
+// value says nothing when nobody did, so sharing a file again never relabels
+// a track as ordinary.
+func (k *kindPicker) value() (kind, label string) {
+	kind = kindFromChoice(k.choice.Selected)
+	if kind == core.KindDefault && k.initial == "" {
+		return "", ""
+	}
+	if kind == core.KindOther {
+		label = k.label.Text
+	}
+	return kind, label
+}
+
+func kindChoices() []string {
+	out := make([]string, 0, len(core.KindOrder))
+	for _, k := range core.KindOrder {
+		out = append(out, core.KindDescriptions[k])
+	}
+	return out
+}
+
+func kindFromChoice(choice string) string {
+	for _, k := range core.KindOrder {
+		if core.KindDescriptions[k] == choice {
+			return k
+		}
+	}
+	return core.KindDefault
 }
 
 // authorshipFromLabel maps a radio label back to its vocabulary value;

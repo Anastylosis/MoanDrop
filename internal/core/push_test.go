@@ -261,3 +261,55 @@ func TestRevisionLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestReadSubtitle_OnlyUTF8(t *testing.T) {
+	dir := t.TempDir()
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"utf8.srt":   {"za\u017c\u00f3\u0142\u0107", true},
+		"bom.srt":    {"\ufeffza\u017c\u00f3\u0142\u0107", true},
+		"cp1250.srt": {"za\xbf\xf3\xb3\xe6", false},
+		"utf16.srt":  {"\xff\xfe1\x00", false},
+	} {
+		_, err := ReadSubtitle(writeSub(t, dir, name, c.body))
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok=%v", name, err, c.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "UTF-8") {
+			t.Errorf("%s: %v does not say what is wrong", name, err)
+		}
+	}
+}
+
+func TestPushSidecar_SendsKind(t *testing.T) {
+	srv, got := uploadServer(t, client.UploadResult{TrackID: 1, ReleaseID: 2})
+	dir := t.TempDir()
+	video := filepath.Join(dir, "v.mp4")
+	if err := os.WriteFile(video, make([]byte, 200_000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := client.New(srv.URL, "tok")
+	if _, err := PushSidecar(context.Background(), c, video, "en", []byte("b"), "", "", PushOptions{Kind: KindOther, KindLabel: " songs "}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != KindOther || got.KindLabel != "songs" {
+		t.Errorf("server saw %q %q", got.Kind, got.KindLabel)
+	}
+}
+
+func TestValidateKind(t *testing.T) {
+	for _, c := range []struct {
+		kind, label string
+		ok          bool
+	}{
+		{"", "", true}, {KindSDH, "", true}, {KindOther, "songs", true}, {KindDefault, "", true},
+		{"SDH", "", false}, {KindOther, " ", false}, {KindCC, "songs", false}, {"", "songs", false},
+		{KindOther, strings.Repeat("x", 41), false}, {KindOther, "a\nb", false},
+	} {
+		if err := ValidateKind(c.kind, c.label); (err == nil) != c.ok {
+			t.Errorf("ValidateKind(%q, %q) = %v, want ok=%v", c.kind, c.label, err, c.ok)
+		}
+	}
+}

@@ -60,24 +60,37 @@ func baseSubtag(tag string) (string, error) {
 }
 
 // InferSidecarLang reads the language out of a subtitle filename shaped
-// like `<stem>.<lang>.srt` (or .vtt), the sidecar convention this tool
-// itself writes. Returns "" when the name carries no parseable tag — the
-// caller must then ask for an explicit language rather than guess.
+// like `<stem>.<lang>.srt` or `<stem>.<lang>.<kind>.srt` (or .vtt). Returns
+// "" when the name carries no parseable tag — the caller must then ask for
+// an explicit language rather than guess.
 func InferSidecarLang(subtitlePath string) string {
-	name := filepath.Base(subtitlePath)
-	name = strings.TrimSuffix(name, filepath.Ext(name)) // drop .srt/.vtt
-	i := strings.LastIndex(name, ".")
-	if i < 0 {
-		return ""
+	lang, _ := splitSidecarName(filepath.Base(subtitlePath))
+	return lang
+}
+
+// splitSidecarName reads language and kind off the end of a subtitle's name.
+func splitSidecarName(name string) (lang, kind string) {
+	segments := strings.Split(strings.TrimSuffix(name, filepath.Ext(name)), ".")
+	last := len(segments) - 1
+	if last > 0 {
+		if kind = filenameKind(segments[last]); kind != "" {
+			last--
+		}
 	}
-	tag := name[i+1:]
-	// A stem like "Scene.Title.2019" ends in something tag-shaped often
-	// enough that only short, cleanly-parsing candidates are trusted.
-	if len(tag) < 2 || len(tag) > 8 {
-		return ""
+	if last > 0 && isLangSegment(segments[last]) {
+		lang = segments[last]
 	}
-	if _, err := baseSubtag(tag); err != nil {
-		return ""
+	return lang, kind
+}
+
+// isLangSegment reports whether a file name segment is a language tag. A stem
+// like "Scene.Title.2019" ends in something tag-shaped often enough that only
+// short, cleanly-parsing candidates are trusted; "sdh" is also a language, but
+// on a subtitle it always means the kind.
+func isLangSegment(s string) bool {
+	if len(s) < 2 || len(s) > 8 || filenameKind(s) != "" {
+		return false
 	}
-	return tag
+	_, err := baseSubtag(s)
+	return err == nil
 }

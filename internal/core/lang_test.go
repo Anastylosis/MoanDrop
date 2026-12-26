@@ -46,6 +46,11 @@ func TestInferSidecarLang(t *testing.T) {
 		{"/videos/Scene.Title.1080p.srt", ""}, // resolution, not a language
 		{"C:\\videos\\Scene.de.srt", "de"},    // backslashes are not separators off Windows, but the suffix still parses
 		{"/videos/subtitle.vtt", ""},          // bare stem
+		{"/videos/Scene.en.sdh.srt", "en"},
+		{"/videos/Scene.pt-BR.CC.vtt", "pt-BR"},
+		{"/videos/Scene.en.forced.srt", "en"},
+		{"/videos/Scene.sdh.srt", ""}, // the kind, not Southern Kurdish
+		{"/videos/sdh.srt", ""},
 	}
 	for _, c := range cases {
 		if got := InferSidecarLang(c.path); got != c.want {

@@ -47,14 +47,14 @@ func metadataServer(t *testing.T, features []string) (*httptest.Server, *[]clien
 
 func TestAskShareOptions_SceneFieldsOnlyWhenOffered(t *testing.T) {
 	win := dialogWindow()
-	askShareOptions(win, "/v/scene.en.srt", "en", core.AuthorshipShared, func(core.PushOptions) {})
+	askShareOptions(win, shareAsk{path: "/v/scene.en.srt", lang: "en", authorship: core.AuthorshipShared}, func(core.PushOptions) {})
 	if findEntryByPlaceholder(topOverlay(win), core.DateHintText) != nil {
 		t.Error("scene fields shown on a node that was not asked for them")
 	}
 	tapButtonOn(t, win, "Cancel")
 
 	var got *core.PushOptions
-	askShareOptionsWithDetails(win, "/v/scene.en.srt", "en", core.AuthorshipShared, true, func(o core.PushOptions) { got = &o })
+	askShareOptions(win, shareAsk{path: "/v/scene.en.srt", lang: "en", authorship: core.AuthorshipShared, withDetails: true}, func(o core.PushOptions) { got = &o })
 	ov := topOverlay(win)
 	findEntryByPlaceholder(ov, "title").SetText(" A Title ")
 	findEntryByPlaceholder(ov, core.DateHintText).SetText("2024-03-01")
@@ -68,7 +68,7 @@ func TestAskShareOptions_SceneFieldsOnlyWhenOffered(t *testing.T) {
 func TestAskShareOptions_BadDateBlocksShare(t *testing.T) {
 	win := dialogWindow()
 	called := false
-	askShareOptionsWithDetails(win, "/v/scene.en.srt", "en", core.AuthorshipShared, true, func(core.PushOptions) { called = true })
+	askShareOptions(win, shareAsk{path: "/v/scene.en.srt", lang: "en", authorship: core.AuthorshipShared, withDetails: true}, func(core.PushOptions) { called = true })
 	findEntryByPlaceholder(topOverlay(win), core.DateHintText).SetText("1/3/24")
 	tapButtonOn(t, win, shareOptionsConfirm)
 	if called {

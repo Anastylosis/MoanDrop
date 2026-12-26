@@ -163,10 +163,45 @@ func TestPromptDownvoteReason_Cancel(t *testing.T) {
 	}
 }
 
+func TestAskShareOptions_Kind(t *testing.T) {
+	ask := func(kind, label, choose, typed string) *core.PushOptions {
+		t.Helper()
+		win := dialogWindow()
+		var got *core.PushOptions
+		askShareOptions(win, shareAsk{path: "/v/s.en.srt", lang: "en", authorship: core.AuthorshipShared, withKind: true, kind: kind, kindLabel: label},
+			func(o core.PushOptions) { got = &o })
+		if choose != "" {
+			findSelect(topOverlay(win)).SetSelected(core.KindDescriptions[choose])
+		}
+		if typed != "" {
+			findEntryByPlaceholder(topOverlay(win), kindLabelPlaceholder).SetText(typed)
+		}
+		tapButtonOn(t, win, shareOptionsConfirm)
+		return got
+	}
+	for _, c := range []struct{ kind, label, choose, typed, want, wantLabel string }{
+		{want: ""}, // nobody said anything
+		{kind: core.KindSDH, want: core.KindSDH},
+		{kind: core.KindSDH, choose: core.KindDefault, want: core.KindDefault},
+		{choose: core.KindForced, want: core.KindForced},
+		{kind: core.KindOther, label: "commentary", want: core.KindOther, wantLabel: "commentary"},
+		{kind: core.KindOther, label: "commentary", choose: core.KindCC, want: core.KindCC},
+		{choose: core.KindOther, typed: "songs", want: core.KindOther, wantLabel: "songs"},
+	} {
+		got := ask(c.kind, c.label, c.choose, c.typed)
+		if got == nil || got.Kind != c.want || got.KindLabel != c.wantLabel {
+			t.Errorf("%+v: got %+v", c, got)
+		}
+	}
+	if ask("", "", core.KindOther, "") != nil {
+		t.Error("kind other without a label must not be shared")
+	}
+}
+
 func TestAskShareOptions_DefaultsToRememberedAuthorshipAndNoDeclaration(t *testing.T) {
 	win := dialogWindow()
 	var got *core.PushOptions
-	askShareOptions(win, "/videos/scene.en.srt", "en", core.AuthorshipUncredited, func(opts core.PushOptions) { got = &opts })
+	askShareOptions(win, shareAsk{path: "/videos/scene.en.srt", lang: "en", authorship: core.AuthorshipUncredited}, func(opts core.PushOptions) { got = &opts })
 
 	ov := topOverlay(win)
 	if all := strings.Join(collectTexts(ov), "\n"); !strings.Contains(all, "scene.en.srt") {
@@ -199,7 +234,7 @@ func TestAskShareOptions_DefaultsToRememberedAuthorshipAndNoDeclaration(t *testi
 func TestAskShareOptions_Cancel(t *testing.T) {
 	win := dialogWindow()
 	called := false
-	askShareOptions(win, "/videos/scene.en.srt", "en", core.AuthorshipShared, func(core.PushOptions) { called = true })
+	askShareOptions(win, shareAsk{path: "/videos/scene.en.srt", lang: "en", authorship: core.AuthorshipShared}, func(core.PushOptions) { called = true })
 
 	tapButtonOn(t, win, "Cancel")
 	if called {

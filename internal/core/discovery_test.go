@@ -86,6 +86,7 @@ func TestFindSidecars_IgnoresUnrelatedAndVideoItself(t *testing.T) {
 		"scene.2019.srt",  // extra segment isn't a language tag
 		"scene.1080p.srt", // extra segment isn't a language tag
 		"scene.notes.txt", // wrong extension, wrong stem-suffix shape
+		"scene.2.en.srt",  // belongs to scene.2.mp4
 	)
 
 	got, err := FindSidecars(video)
@@ -100,5 +101,20 @@ func TestFindSidecars_IgnoresUnrelatedAndVideoItself(t *testing.T) {
 func TestFindSidecars_MissingDirectory(t *testing.T) {
 	if _, err := FindSidecars(filepath.Join(t.TempDir(), "gone", "scene.mp4")); err == nil {
 		t.Fatal("want an error when the video's directory does not exist")
+	}
+}
+
+func TestHasSidecarFor_KindsAndNeighbours(t *testing.T) {
+	for name, want := range map[string]bool{
+		"scene.en.srt":        true,
+		"scene.en.sdh.srt":    true,
+		"scene.en.forced.srt": false,
+		"scene.2.en.srt":      false,
+	} {
+		dir := t.TempDir()
+		writeFiles(t, dir, "scene.mp4", name)
+		if got := HasSidecarFor(filepath.Join(dir, "scene.mp4"), []string{"en"}); got != want {
+			t.Errorf("%s: HasSidecarFor = %v, want %v", name, got, want)
+		}
 	}
 }

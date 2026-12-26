@@ -168,7 +168,7 @@ func TestSortAndSelectTracks(t *testing.T) {
 		{ID: 4, Lang: "pt-BR"},
 		{ID: 5, Lang: "pt-PT"},
 	}
-	SortTracksByPreference(tracks, []string{"en", "pt"})
+	SortTracksByPreference(tracks, []string{"en", "pt"}, "")
 	if tracks[0].Lang != "en" || tracks[0].ID != 2 {
 		t.Errorf("sort must be stable within a language (server puts its preferred first): got %+v", tracks[0])
 	}
@@ -181,6 +181,21 @@ func TestSortAndSelectTracks(t *testing.T) {
 	all := SelectTracks(tracks, nil, true)
 	if len(all) != 3 {
 		t.Errorf("all-languages: got %d tracks, want 3 (en, pt, de)", len(all))
+	}
+}
+
+func TestSortTracksByPreference_Kinds(t *testing.T) {
+	tracks := func() []client.TrackSummary {
+		return []client.TrackSummary{
+			{ID: 1, Lang: "de"}, {ID: 2, Lang: "en", Kind: KindForced}, {ID: 3, Lang: "en"}, {ID: 4, Lang: "en", Kind: KindSDH},
+		}
+	}
+	for kind, want := range map[string]int64{"": 3, KindSDH: 4, KindForced: 2, KindDefault: 3} {
+		ts := tracks()
+		SortTracksByPreference(ts, []string{"en"}, kind)
+		if sel := SelectTracks(ts, []string{"en"}, false); len(sel) != 1 || sel[0].ID != want {
+			t.Errorf("preferring %q picked %+v, want track %d", kind, sel, want)
+		}
 	}
 }
 

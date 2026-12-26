@@ -136,6 +136,7 @@ func (u *appUI) resumeBatch(videos, langs []string, overwrite bool, ffmpeg, ffpr
 	u.runFolder(ctx, gen, videos, core.BatchOptions{
 		Langs: langs, Write: true, Overwrite: overwrite, Jobs: 2, FFmpeg: ffmpeg, FFprobe: ffprobe,
 		HideGenerated: u.app.Preferences().Bool(prefHideGenerated),
+		PreferredKind: preferredKind(u.app.Preferences()),
 	})
 }
 

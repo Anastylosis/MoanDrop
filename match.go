@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ func matchCmd() *cobra.Command {
 		noPhash   bool
 		jobs      int
 		skipGen   bool
+		kind      string
 	)
 	cmd := &cobra.Command{
 		Use:   "match <video|folder>...",
@@ -49,13 +51,16 @@ nothing failed, 1 if any video failed (or the run was interrupted or
 rate-limited), 2 if no video could be resolved.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if kind != "" && !slices.Contains(core.KindOrder, kind) {
+				return fmt.Errorf("--prefer-kind %q: want one of %s", kind, strings.Join(core.KindOrder, ", "))
+			}
 			if isBatchArgs(args) {
-				return runBatch(cmd.Context(), args, langs, write, overwrite, allLangs, exact, noPhash, skipGen, jobs)
+				return runBatch(cmd.Context(), args, langs, write, overwrite, allLangs, exact, noPhash, skipGen, kind, jobs)
 			}
 			if len(args) != 1 {
 				return fmt.Errorf("expected one video")
 			}
-			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash, skipGen)
+			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash, skipGen, kind)
 		},
 	}
 	cmd.Flags().StringSliceVar(&langs, "lang", nil, "language(s) to download, in preference order (e.g. --lang en,de)")
@@ -65,6 +70,7 @@ rate-limited), 2 if no video could be resolved.`,
 	cmd.Flags().BoolVar(&exact, "exact", false, "send full fingerprints for a wider fuzzy search (trades the private bucketed lookup for more reach)")
 	cmd.Flags().BoolVar(&noPhash, "no-phash", false, "skip ffmpeg entirely; byte-identical (oshash) matches only")
 	cmd.Flags().BoolVar(&skipGen, "skip-generated", false, "leave out machine-generated subtitles")
+	cmd.Flags().StringVar(&kind, "prefer-kind", "", "with --write: pick this kind where a language has several: "+strings.Join(core.KindOrder, ", "))
 	cmd.Flags().IntVar(&jobs, "jobs", 2, "folders: how many videos to fingerprint at once")
 	return cmd
 }
@@ -98,7 +104,7 @@ func isBatchArgs(args []string) bool {
 	return err == nil && info.IsDir()
 }
 
-func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, jobs int) error {
+func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, kind string, jobs int) error {
 	if exact {
 		return fmt.Errorf("--exact works on a single file, not a folder")
 	}
@@ -131,7 +137,7 @@ func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLa
 	sum := core.RunBatch(ctx, client.New(flagServer, flagToken), videos, core.BatchOptions{
 		Langs: langs, AllLangs: allLangs, Write: write, Overwrite: overwrite,
 		Jobs: jobs, FFmpeg: ffmpeg, FFprobe: ffprobe,
-		HideGenerated: skipGen, OnBusy: printBusy,
+		HideGenerated: skipGen, PreferredKind: kind, OnBusy: printBusy,
 		OnResult: func(r core.BatchResult) {
 			if !flagJSON {
 				fmt.Println(r.Line())
@@ -155,7 +161,7 @@ func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLa
 	return nil
 }
 
-func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool) error {
+func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, kind string) error {
 	var ffmpeg, ffprobe string
 	if !noPhash {
 		var err error
@@ -222,7 +228,7 @@ func runMatch(ctx context.Context, videoPath string, langs []string, write, over
 	if len(langs) == 0 && !allLangs {
 		return fmt.Errorf("--write needs --lang (e.g. --lang en) or --all-languages")
 	}
-	return writeMatches(ctx, c, videoPath, candidates, langs, allLangs, overwrite)
+	return writeMatches(ctx, c, videoPath, candidates, langs, kind, allLangs, overwrite)
 }
 
 func printCandidates(candidates []core.Candidate) {
@@ -249,10 +255,10 @@ func evidenceNote(c core.Candidate) string {
 	return "  (" + strings.Join(parts, "; ") + ")"
 }
 
-func writeMatches(ctx context.Context, c *client.Client, videoPath string, candidates []core.Candidate, langs []string, allLangs, overwrite bool) error {
+func writeMatches(ctx context.Context, c *client.Client, videoPath string, candidates []core.Candidate, langs []string, kind string, allLangs, overwrite bool) error {
 	top := candidates[0]
 	tracks := append([]client.TrackSummary(nil), top.Release.Tracks...)
-	core.SortTracksByPreference(tracks, langs)
+	core.SortTracksByPreference(tracks, langs, kind)
 	selected := core.SelectTracks(tracks, langs, allLangs)
 	if len(selected) == 0 {
 		fmt.Printf("matched release %d, but it has no track in %s\n", top.Release.ID, strings.Join(langs, ", "))
@@ -277,8 +283,8 @@ func writeMatches(ctx context.Context, c *client.Client, videoPath string, candi
 func trackLine(t client.TrackSummary) string {
 	madeBy := core.GeneratedLabel(t.Generated, t.GeneratedSource)
 	kind := ""
-	if t.Kind != "" && t.Kind != "default" {
-		kind = " " + t.Kind
+	if tag := core.KindTag(t); tag != "" {
+		kind = " " + tag
 	}
 	if rev := core.RevisionLabel(t.Revision); rev != "" {
 		kind += " " + rev

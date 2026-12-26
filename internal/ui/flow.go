@@ -125,7 +125,8 @@ func (u *appUI) runMatch(gen int, path, ffmpeg, ffprobe string) {
 
 		candidates := core.RankCandidates(releases, fp, false)
 		hidden := 0
-		if u.app.Preferences().Bool(prefHideGenerated) {
+		p := u.app.Preferences()
+		if p.Bool(prefHideGenerated) {
 			candidates, hidden = core.HideGenerated(candidates)
 		}
 		fyne.Do(func() {
@@ -149,6 +150,9 @@ func (u *appUI) runMatch(gen int, path, ffmpeg, ffprobe string) {
 				status += "; " + core.HiddenGeneratedNote(hidden)
 			}
 			u.setStatus(status)
+			for _, c := range candidates {
+				core.SortTracksByPreference(c.Release.Tracks, preferredLangs(p), preferredKind(p))
+			}
 			u.renderCandidates(BuildCandidateRows(candidates))
 		})
 	}()
@@ -255,7 +259,7 @@ func (u *appUI) refreshShareSection(videoPath string, extraSubs ...string) {
 			continue
 		}
 		seen[p] = true
-		sidecars = append(sidecars, core.SidecarCandidate{Path: p, Lang: core.InferSidecarLang(p)})
+		sidecars = append(sidecars, core.SidecarCandidate{Path: p, Lang: core.InferSidecarLang(p), Kind: core.InferSidecarKind(p)})
 	}
 	u.renderShareSection(sidecars)
 }
@@ -277,7 +281,7 @@ func (u *appUI) shareSidecar(subPath, lang string) {
 		})
 		return
 	}
-	u.askAndPush(subPath, lang, 0)
+	u.askAndPush(subPath, lang, nil)
 }
 
 func (u *appUI) reviseTrack(subPath string, tr TrackRow) {
@@ -291,25 +295,47 @@ func (u *appUI) reviseTrack(subPath string, tr TrackRow) {
 			dialog.ShowInformation("Cannot revise", core.RevisionsUnsupportedMessage, u.win)
 			return
 		}
-		u.askAndPush(subPath, tr.Track.Lang, tr.Track.ID)
+		u.askAndPush(subPath, tr.Track.Lang, &tr.Track)
 	})
 }
 
-func (u *appUI) askAndPush(subPath, lang string, supersedes int64) {
-	// The authorship/declaration ask only makes sense on a node that
-	// records the answer; an older one gets the plain push it always did
-	// rather than a question whose answer would be silently dropped.
-	u.withFeature("authorship", func(supported bool) {
-		if !supported {
-			u.pushSidecar(subPath, lang, core.PushOptions{Supersedes: supersedes})
-			return
+// askAndPush shares subPath, as a correction of revises when that is set.
+func (u *appUI) askAndPush(subPath, lang string, revises *client.TrackSummary) {
+	p := u.app.Preferences()
+	ask := shareAsk{path: subPath, lang: lang, authorship: authorship(p), kind: core.InferSidecarKind(subPath)}
+	var supersedes int64
+	if revises != nil {
+		supersedes = revises.ID
+		// The server gives a revision only the kind it is told, so a corrected
+		// SDH file would otherwise turn into an ordinary one.
+		if ask.kind == "" && revises.Kind != core.KindDefault {
+			ask.kind = revises.Kind
+			if revises.KindLabel != nil {
+				ask.kindLabel = *revises.KindLabel
+			}
 		}
-		p := u.app.Preferences()
-		u.withFeature(core.FeatureMetadata, func(withDetails bool) {
-			askShareOptionsWithDetails(u.win, subPath, lang, authorship(p), withDetails, func(opts core.PushOptions) {
-				setAuthorship(p, opts.Authorship)
-				opts.Supersedes = supersedes
+	}
+	u.withFeature(core.FeatureKinds, func(kinds bool) {
+		ask.withKind = kinds
+		// The authorship/declaration ask only makes sense on a node that
+		// records the answer; an older one gets the plain push it always did
+		// rather than a question whose answer would be silently dropped.
+		u.withFeature("authorship", func(supported bool) {
+			if !supported {
+				opts := core.PushOptions{Supersedes: supersedes}
+				if kinds {
+					opts.Kind, opts.KindLabel = ask.kind, ask.kindLabel
+				}
 				u.pushSidecar(subPath, lang, opts)
+				return
+			}
+			u.withFeature(core.FeatureMetadata, func(withDetails bool) {
+				ask.withDetails = withDetails
+				askShareOptions(u.win, ask, func(opts core.PushOptions) {
+					setAuthorship(p, opts.Authorship)
+					opts.Supersedes = supersedes
+					u.pushSidecar(subPath, lang, opts)
+				})
 			})
 		})
 	})
