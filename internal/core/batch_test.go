@@ -175,6 +175,7 @@ func TestRunBatch_NoWriteReportsMatch(t *testing.T) {
 }
 
 func TestRunBatch_RateLimitStopsAndReports(t *testing.T) {
+	waits := instantSleep(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "300")
 		http.Error(w, "slow down", http.StatusTooManyRequests)
@@ -188,6 +189,9 @@ func TestRunBatch_RateLimitStopsAndReports(t *testing.T) {
 	}
 	if d := sum.Results[0].Detail; !strings.Contains(d, "try again in 5m0s") {
 		t.Errorf("detail = %q, want the Retry-After wording", d)
+	}
+	if len(*waits) != 24 { // 2 h of 5 min each
+		t.Errorf("gave up after %d waits, want 24", len(*waits))
 	}
 }
 

@@ -32,7 +32,7 @@ func TestBatch_HideGenerated(t *testing.T) {
 	rel := client.Release{ID: 3, OSHash: "0123456789abcdef", Tracks: []client.TrackSummary{{ID: 1, Lang: "en", Generated: true}}}
 	var abort error
 	opts := BatchOptions{Langs: []string{"en"}, Write: true, HideGenerated: true}
-	r := resolveOne(context.Background(), client.New("http://unused.invalid", ""), "a.mp4", fp, []client.Release{rel}, opts, &abort, func() {})
+	r := resolveOne(context.Background(), client.New("http://unused.invalid", ""), "a.mp4", fp, []client.Release{rel}, opts, &batchRetry{}, &abort, func() {})
 	if r.Status != BatchNoMatch || r.Detail != OnlyGeneratedNote || r.Unmatched() {
 		t.Errorf("result = %+v", r)
 	}

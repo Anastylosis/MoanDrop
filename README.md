@@ -192,7 +192,13 @@ Rate limits are cooperative: on a `429` lookups and downloads wait for the
 `Retry-After` the server named (else a short doubling backoff) and retry, up
 to 4 times, printing "server busy, retrying" to stderr (the window shows it
 in its status line). A wait longer than 30 seconds, or running out of
-attempts, gives up with "try again in Ns" (a folder run stops there).
+attempts, gives up with "try again in Ns".
+
+A folder run is more patient, since nobody is waiting in front of it: it waits
+up to 2 hours for one rate limit and up to 10 minutes for a server that
+stopped answering, such as during a restart. After that it stops, and running
+it again picks up where it left off. If the server never answered at all, it
+stops at once.
 
 Exit codes: `0` success, `1` error, `2` no match — so a file-manager script
 can tell "nothing found" from "something broke". For a folder: `1` if any

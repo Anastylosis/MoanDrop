@@ -104,7 +104,7 @@ type BatchOptions struct {
 	Fingerprint     func(ctx context.Context, path string) (Fingerprint, error)
 	// Called once per video, never concurrently.
 	OnResult func(BatchResult)
-	// Called before each rate-limit wait, never concurrently.
+	// Called before each wait for the server, never concurrently.
 	OnBusy func(wait time.Duration)
 }
 
@@ -190,6 +190,7 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 	}()
 	go func() { wg.Wait(); close(out) }()
 
+	retry := &batchRetry{onWait: opts.OnBusy}
 	var pending []fpResult
 	flush := func() {
 		if len(pending) == 0 {
@@ -205,12 +206,12 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 			keys[k] = client.SceneKeys{OSHash: p.fp.OSHash, PHash: p.fp.PHash}
 		}
 		var perScene [][]client.Release
-		err := WithRetry429(ctx, opts.OnBusy, func() (lerr error) {
+		err := retry.do(ctx, func() (lerr error) {
 			perScene, lerr = c.LookupBucketsBatch(ctx, keys)
 			return lerr
 		})
 		if err != nil {
-			if isRateLimited(err) || ctx.Err() != nil {
+			if errors.Is(err, errServerGone) || ctx.Err() != nil {
 				abort = err
 				cancel()
 				return
@@ -224,7 +225,7 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 			if abort != nil {
 				return
 			}
-			finish(p.idx, resolveOne(ctx, c, videos[p.idx], p.fp, perScene[k], opts, &abort, cancel))
+			finish(p.idx, resolveOne(ctx, c, videos[p.idx], p.fp, perScene[k], opts, retry, &abort, cancel))
 		}
 	}
 
@@ -263,7 +264,7 @@ func isRateLimited(err error) bool {
 	return ok && status == http.StatusTooManyRequests
 }
 
-func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerprint, releases []client.Release, opts BatchOptions, abort *error, cancel context.CancelFunc) BatchResult {
+func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerprint, releases []client.Release, opts BatchOptions, retry *batchRetry, abort *error, cancel context.CancelFunc) BatchResult {
 	candidates := RankCandidates(releases, fp, false)
 	if len(candidates) == 0 {
 		return BatchResult{Status: BatchNoMatch}
@@ -297,7 +298,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	had := 0
 	for _, t := range selected {
 		var d DownloadResult
-		err := WithRetry429(ctx, opts.OnBusy, func() (derr error) {
+		err := retry.do(ctx, func() (derr error) {
 			d, derr = DownloadTrack(ctx, c, video, t.ID, forRelease, t.Lang, opts.Overwrite)
 			return derr
 		})
@@ -305,7 +306,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 		case errors.Is(err, ErrSidecarExists):
 			had++
 		case err != nil:
-			if isRateLimited(err) {
+			if errors.Is(err, errServerGone) {
 				*abort = err
 				cancel()
 			}

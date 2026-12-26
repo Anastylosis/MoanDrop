@@ -191,3 +191,89 @@ func TestRunBatch_RetriesRateLimitedDownload(t *testing.T) {
 		t.Fatalf("counts = %v waits = %v", sum.Counts, *waits)
 	}
 }
+
+// flakyServer answers status to the first n requests, then serves.
+func flakyServer(t *testing.T, n int32, status int) *httptest.Server {
+	t.Helper()
+	inner := batchServer(t, []client.Release{relFor(1, 'a', "en")}, new(atomic.Int32))
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) <= n {
+			http.Error(w, "down", status)
+			return
+		}
+		http.Redirect(w, r, inner.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRunBatch_WaitsOutARestart(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		waits := instantSleep(t)
+		srv := flakyServer(t, 3, status)
+		videos := []string{mkVideo(t, t.TempDir(), "a.mp4", 'a')}
+		sum := RunBatch(context.Background(), client.New(srv.URL, ""), videos, BatchOptions{Fingerprint: fakeFP, Langs: []string{"en"}, Write: true})
+		if sum.Counts[BatchWritten] != 1 || len(*waits) != 3 {
+			t.Errorf("%d: counts = %v waits = %v", status, sum.Counts, *waits)
+		}
+	}
+}
+
+func TestRunBatch_GivesUpOnALongOutage(t *testing.T) {
+	waits := instantSleep(t)
+	srv := flakyServer(t, 1000, http.StatusServiceUnavailable)
+	dir := t.TempDir()
+	videos := []string{mkVideo(t, dir, "a.mp4", 'a'), mkVideo(t, dir, "b.mp4", 'b')}
+	sum := RunBatch(context.Background(), client.New(srv.URL, ""), videos, BatchOptions{Fingerprint: fakeFP})
+	var total time.Duration
+	for _, w := range *waits {
+		total += w
+	}
+	if sum.Counts[BatchError] != 2 || total > batchMaxOutageWait || total < batchMaxOutageWait/2 {
+		t.Errorf("counts = %v, waited %s", sum.Counts, total)
+	}
+}
+
+func TestRunBatch_UnreachableServerFailsAtOnce(t *testing.T) {
+	waits := instantSleep(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	videos := []string{mkVideo(t, t.TempDir(), "a.mp4", 'a')}
+	sum := RunBatch(context.Background(), client.New(srv.URL, ""), videos, BatchOptions{Fingerprint: fakeFP})
+	if sum.Counts[BatchError] != 1 || len(*waits) != 0 {
+		t.Errorf("counts = %v waits = %v", sum.Counts, *waits)
+	}
+}
+
+func TestRunBatch_ServerErrorIsNotAnOutage(t *testing.T) {
+	waits := instantSleep(t)
+	srv := flakyServer(t, 1, http.StatusInternalServerError)
+	videos := []string{mkVideo(t, t.TempDir(), "a.mp4", 'a')}
+	sum := RunBatch(context.Background(), client.New(srv.URL, ""), videos, BatchOptions{Fingerprint: fakeFP})
+	if sum.Counts[BatchError] != 1 || len(*waits) != 0 {
+		t.Errorf("counts = %v waits = %v", sum.Counts, *waits)
+	}
+}
+
+func TestRunBatch_WaitsOutDroppedConnections(t *testing.T) {
+	waits := instantSleep(t)
+	inner := batchServer(t, []client.Release{relFor(1, 'a', "en")}, new(atomic.Int32))
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1: // the server has been reached
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		case 2, 3:
+			panic(http.ErrAbortHandler)
+		default:
+			http.Redirect(w, r, inner.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	videos := []string{mkVideo(t, t.TempDir(), "a.mp4", 'a')}
+	sum := RunBatch(context.Background(), client.New(srv.URL, ""), videos, BatchOptions{Fingerprint: fakeFP, Langs: []string{"en"}, Write: true})
+	if sum.Counts[BatchWritten] != 1 || len(*waits) != 3 {
+		t.Errorf("counts = %v waits = %v", sum.Counts, *waits)
+	}
+}
