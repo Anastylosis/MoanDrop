@@ -147,24 +147,34 @@ func authorshipFromLabel(label string) string {
 // comment) so down-votes stay accountable rather than anonymous.
 const downvoteReasonText = "A down-vote needs a reason — the server requires one so down-votes stay accountable."
 
-// promptDownvoteReason asks for the reason a down-vote requires. onReason
-// is never called on cancel or an empty entry — an empty submission is
-// simply dropped, the same "no-op on blank input" the language dialog uses.
-func promptDownvoteReason(win fyne.Window, onReason func(reason string)) {
+// promptDownvoteReason asks for one of the reasons the server takes, plus an
+// optional note. onReason is never called on cancel or without a choice.
+func promptDownvoteReason(win fyne.Window, onReason func(reason, note string)) {
 	msg := widget.NewLabel(downvoteReasonText)
 	msg.Wrapping = fyne.TextWrapWord
+	labels := make([]string, 0, len(core.VoteReasons))
+	for _, r := range core.VoteReasons {
+		labels = append(labels, r.Label)
+	}
+	group := widget.NewRadioGroup(labels, nil)
 	entry := widget.NewEntry()
-	entry.SetPlaceHolder("why is this subtitle bad?")
-	content := container.NewVBox(msg, entry)
+	entry.SetPlaceHolder("anything to add? (optional, shown with your name)")
+	content := container.NewVBox(msg, group, entry)
 	d := dialog.NewCustomConfirm("Down-vote reason", "Vote", "Cancel", content, func(ok bool) {
 		if !ok {
 			return
 		}
-		reason := entry.Text
-		if reason == "" {
+		reason, err := core.VoteReasonFromLabel(group.Selected)
+		if err != nil {
+			showError(win, err)
 			return
 		}
-		onReason(reason)
+		note, err := core.CheckVoteNote(entry.Text)
+		if err != nil {
+			showError(win, err)
+			return
+		}
+		onReason(reason, note)
 	}, win)
 	d.Show()
 }

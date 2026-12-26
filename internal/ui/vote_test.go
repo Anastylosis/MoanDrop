@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,11 @@ func (f *voteFake) server(t *testing.T) *httptest.Server {
 			Note   string `json:"note"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		// The real server's closed list, spelled out so a change in core shows.
+		if body.Value < 0 && !slices.Contains([]string{"out_of_sync", "wrong_content", "wrong_language", "low_quality", "spam"}, body.Reason) {
+			http.Error(w, "reason: not one of the accepted ones", http.StatusBadRequest)
+			return
+		}
 		f.mu.Lock()
 		f.puts = append(f.puts, body)
 		if body.Value > 0 {
@@ -153,7 +159,7 @@ func TestVote_DownvoteWithoutReasonIsBlockedClientSide(t *testing.T) {
 	if !strings.Contains(strings.Join(collectTexts(topOverlay(u.win)), "\n"), downvoteReasonText) {
 		t.Fatal("expected the down-vote reason dialog to open")
 	}
-	tapButtonOn(t, u.win, "Vote") // entry left blank
+	tapButtonOn(t, u.win, "Vote") // nothing chosen
 
 	if fake.putCount() != 0 {
 		t.Errorf("server saw %d PUT vote requests, want 0 (empty reason must be blocked client-side)", fake.putCount())
@@ -168,11 +174,11 @@ func TestVote_DownvoteWithReasonSendsReason(t *testing.T) {
 	setToken(u.app.Preferences(), "tok")
 
 	tapButtonOn(t, u.win, "-1")
-	entry := findEntry(topOverlay(u.win))
-	if entry == nil {
-		t.Fatal("down-vote dialog has no entry field")
+	group := findRadioGroup(topOverlay(u.win))
+	if group == nil {
+		t.Fatal("the down-vote dialog offers no reasons")
 	}
-	test.Type(entry, "out of sync")
+	group.SetSelected("Out of sync")
 	tapButtonOn(t, u.win, "Vote")
 	waitDo(t, doneCh)
 
@@ -180,8 +186,8 @@ func TestVote_DownvoteWithReasonSendsReason(t *testing.T) {
 		t.Fatalf("server saw %d PUT vote requests, want 1", fake.putCount())
 	}
 	value, reason := fake.lastPut()
-	if value != -1 || reason != "out of sync" {
-		t.Errorf("server saw value=%d reason=%q, want value=-1 reason=%q", value, reason, "out of sync")
+	if value != -1 || reason != "out_of_sync" {
+		t.Errorf("server saw value=%d reason=%q, want value=-1 reason=%q", value, reason, "out_of_sync")
 	}
 	if !strings.Contains(strings.Join(collectTexts(u.win.Content()), "\n"), "+0 -1") {
 		t.Error("counts label was not updated from the server's response")
@@ -255,19 +261,19 @@ func TestVote_OppositeButtonReplacesWithoutRetract(t *testing.T) {
 	}
 
 	tapButtonOn(t, u.win, "-1")
-	entry := findEntry(topOverlay(u.win))
-	if entry == nil {
-		t.Fatal("replacing down-vote still asks for its reason")
+	group := findRadioGroup(topOverlay(u.win))
+	if group == nil {
+		t.Fatal("the down-vote dialog offers no reasons")
 	}
-	test.Type(entry, "mistimed")
+	group.SetSelected("Out of sync")
 	tapButtonOn(t, u.win, "Vote")
 	waitDo(t, doneCh)
 
 	if fake.putCount() != 2 {
 		t.Fatalf("server saw %d PUT vote requests, want 2 (cast then replace)", fake.putCount())
 	}
-	if value, reason := fake.lastPut(); value != -1 || reason != "mistimed" {
-		t.Errorf("replace sent value=%d reason=%q, want -1 %q", value, reason, "mistimed")
+	if value, reason := fake.lastPut(); value != -1 || reason != "out_of_sync" {
+		t.Errorf("replace sent value=%d reason=%q, want -1 %q", value, reason, "out_of_sync")
 	}
 	if u.votes[42] != -1 {
 		t.Errorf("session memory = %d, want -1 after the replace", u.votes[42])

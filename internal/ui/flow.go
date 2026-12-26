@@ -387,8 +387,8 @@ func (u *appUI) onDownvote(trackID int64, counts *widget.Label, rebuild func()) 
 		})
 		return
 	}
-	promptDownvoteReason(u.win, func(reason string) {
-		u.castVote(trackID, -1, reason, "", counts, rebuild)
+	promptDownvoteReason(u.win, func(reason, note string) {
+		u.castVote(trackID, -1, reason, note, counts, rebuild)
 	})
 }
 

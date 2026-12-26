@@ -269,8 +269,9 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
 - **Vote**: every track has +1/-1 buttons — voting on the best cut of a
   scene helps it rise for the next person who looks it up. Voting needs an
   account token, prompted for on the spot if Settings hasn't set one yet;
-  a down-vote asks for a one-line reason first, since the server requires
-  one so down-votes stay accountable. A track you've voted on this session
+  a down-vote asks for one of five reasons first (out of sync, wrong content,
+  wrong language, low quality, spam), since the server requires one so
+  down-votes stay accountable, and takes an optional note. A track you've voted on this session
   shows a "remove vote" button instead — retracting is intentionally
   session-local, since lookups are anonymous and the window has no way to
   know about a vote cast in an earlier session.
