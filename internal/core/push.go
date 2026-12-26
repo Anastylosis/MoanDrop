@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Anastylosis/MoanSubs/client"
 )
@@ -120,7 +121,9 @@ func (r PushResult) uploadMessage() string {
 	}
 }
 
-// ReadSubtitle reads a subtitle file and enforces the server's size cap.
+// ReadSubtitle reads a subtitle file and enforces the server's size cap and
+// encoding. The encoding has to be checked here: JSON would replace the bad
+// bytes, and the server would store garbled text it should have refused.
 // Callers run it BEFORE resolving ffmpeg so an oversized file fails with
 // its own error instead of hiding behind an unrelated fingerprinting one.
 func ReadSubtitle(subPath string) ([]byte, error) {
@@ -130,6 +133,9 @@ func ReadSubtitle(subPath string) ([]byte, error) {
 	}
 	if len(body) > MaxTrackBytes {
 		return nil, fmt.Errorf("%s is %d bytes, over the server's %d byte cap for a subtitle", subPath, len(body), MaxTrackBytes)
+	}
+	if !utf8.Valid(body) {
+		return nil, fmt.Errorf("%s is not UTF-8 text, so its accented letters would be uploaded garbled; save it as UTF-8 in a text editor and try again", subPath)
 	}
 	return body, nil
 }
