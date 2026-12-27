@@ -31,7 +31,8 @@ func pushCmd() *cobra.Command {
 		Long: `Fingerprints the video locally (the video itself is never uploaded — only
 its hashes and the subtitle file), then pushes the subtitle to the server so
 everyone else with the same video can find it. Needs an account token
-(--token or MOANDROP_TOKEN); create an account at <server>/register and\ncopy the token from <server>/me.`,
+(--token or MOANDROP_TOKEN); create an account at <server>/register and
+copy the token from <server>/me.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runPush(cmd.Context(), args[0], args[1], lang, noPhash, core.PushOptions{Authorship: authorship, Generated: generated, Supersedes: revises, Kind: kind, KindLabel: kindLabel, SceneDetails: scene})
