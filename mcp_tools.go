@@ -316,7 +316,7 @@ func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in
 			return core.FingerprintFile(ctx, ffmpeg, ffprobe, p)
 		}
 	}
-	fp, err := fingerprint(ctx, v.path)
+	fp, err := m.cache.Wrap(fingerprint)(ctx, v.path)
 	if err != nil {
 		return videoOutput{}, err
 	}
@@ -531,7 +531,7 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 	if opts.Root, err = f.root(); err != nil {
 		return batchOutput{}, err
 	}
-	opts.FFmpeg, opts.FFprobe, opts.Fingerprint = ffmpeg, ffprobe, m.cfg.fingerprint
+	opts.FFmpeg, opts.FFprobe, opts.Fingerprint, opts.Cache = ffmpeg, ffprobe, m.cfg.fingerprint, &m.cache
 	opts.OnResult = func(core.BatchResult) {
 		done++
 		tell(float64(done), float64(len(part)), fmt.Sprintf("%d of %d videos", done, len(part)))

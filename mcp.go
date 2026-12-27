@@ -101,7 +101,8 @@ type mcpServer struct {
 	client *client.Client
 	// gate lets one fingerprinting job run at a time; a channel, so that a
 	// waiting call can still be cancelled.
-	gate chan struct{}
+	gate  chan struct{}
+	cache core.FingerprintCache
 }
 
 // newMCPServer returns the server unconnected, so tests can drive it in memory.
@@ -138,7 +139,7 @@ func newMCPServer(cfg mcpConfig) (*mcp.Server, error) {
 	names := "Folders: " + strings.Join(cfg.folders.names(), ", ") + "."
 	addMCPTool(s, m, &mcp.Tool{
 		Name:        toolFolder,
-		Description: "Which videos in a folder have subtitles on the node, and in which languages. Writes nothing. Videos are fingerprinted on this computer and never uploaded; that takes seconds per video, so it works through the folder in parts: call again with next_offset for the rest. " + names,
+		Description: "Which videos in a folder have subtitles on the node, and in which languages. Writes nothing. Videos are fingerprinted on this computer and never uploaded; that takes seconds per video the first time, so it works through the folder in parts: call again with next_offset for the rest. " + names,
 		Annotations: readOnlyTool("Check a folder for subtitles"),
 	}, m.matchFolder)
 	addMCPTool(s, m, &mcp.Tool{

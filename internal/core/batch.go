@@ -110,6 +110,7 @@ type BatchOptions struct {
 	Root            string
 	FFmpeg, FFprobe string
 	Fingerprint     func(ctx context.Context, path string) (Fingerprint, error)
+	Cache           *FingerprintCache // may be nil
 	// Called once per video, never concurrently.
 	OnResult func(BatchResult)
 	// Called before each wait for the server, never concurrently.
@@ -157,6 +158,7 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 			return fingerprintFile(ctx, opts.FFmpeg, opts.FFprobe, p, 1, nil)
 		}
 	}
+	fingerprint = opts.Cache.Wrap(fingerprint)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

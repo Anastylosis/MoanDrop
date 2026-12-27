@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -555,6 +556,26 @@ func TestMCPNodeDown(t *testing.T) {
 		if v.Status == core.BatchError && v.Detail != "could not be processed" {
 			t.Errorf("a broken file: %q", v.Detail)
 		}
+	}
+}
+
+func TestMCPFingerprintsOnce(t *testing.T) {
+	var made atomic.Int32
+	lab := newMCPLab(t, func(c *mcpConfig) {
+		c.fingerprint = func(ctx context.Context, p string) (core.Fingerprint, error) {
+			made.Add(1)
+			return core.FingerprintFile(ctx, "", "", p)
+		}
+	})
+	for _, name := range []string{"namemarker one.mp4", "sub/namemarker two.mkv", "sub/twins.mp4", "sub/unknown.mp4"} {
+		put(t, filepath.Join(lab.root, filepath.FromSlash(name)), strings.Repeat(name, 10_000))
+	}
+	for range 2 {
+		callInto[batchOutput](t, lab, toolFolder, toolArgs{})
+		callInto[videoOutput](t, lab, toolVideo, toolArgs{"path": "namemarker one.mp4"})
+	}
+	if n := made.Load(); n != 4 {
+		t.Errorf("4 videos were fingerprinted %d times", n)
 	}
 }
 

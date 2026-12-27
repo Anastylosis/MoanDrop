@@ -77,7 +77,8 @@ described in the [README](../README.md#ffmpeg).
 
 Each video takes a few seconds the first time, so a call goes through 50 videos and
 returns `next_offset` for the next part. Videos that already have the wanted
-languages are quick. Only one such job runs at a time. If an app gives up on long calls,
+languages are quick, and so is a video asked about again: its fingerprint is kept in
+memory until the server stops, and made anew if the file changes. Only one such job runs at a time. If an app gives up on long calls,
 ask it to do fewer videos at a time.
 
 A call waits at most 30 seconds at a time, and 90 in all, for a busy node. Then it
