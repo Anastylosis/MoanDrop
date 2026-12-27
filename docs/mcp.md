@@ -3,6 +3,7 @@
 `moandrop mcp` lets an AI app such as Claude Desktop find subtitles for you: "which
 of these videos have English subtitles?", "save the missing ones". It is a
 [Model Context Protocol](https://modelcontextprotocol.io) server over stdio.
+Agents with a shell can use the skill in [llm/](../llm/README.md).
 
 ## What it can and cannot do
 

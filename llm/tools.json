@@ -1,0 +1,21 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "run_moandrop",
+      "description": "Run the moandrop command-line tool and return its stdout, stderr and exit code (2 means nothing was found). Pass the arguments after 'moandrop' as a list, e.g. [\"match\", \"--json\", \"clip.mp4\"]. Always start with a command; anything else opens a window. Never use push or details, or pass --overwrite, --exact, --server or --token, unless the user has just agreed to it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Arguments after 'moandrop', one per element. The first is the command: match, search, push, details, trending, stats."
+          }
+        },
+        "required": ["args"],
+        "additionalProperties": false
+      }
+    }
+  }
+]

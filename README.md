@@ -373,7 +373,8 @@ server supports it.
 `moandrop mcp --folder movies=/path/to/videos` lets an AI app such as Claude
 Desktop look for subtitles and save the missing ones for you. It only adds
 files, and only in the folders you name. See [docs/mcp.md](docs/mcp.md) for the
-setup and for what the AI gets to see.
+setup and for what the AI gets to see. For agents with a shell there is a skill in
+[llm/](llm/README.md).
 
 ## Shell integration
 
