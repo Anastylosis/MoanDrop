@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,21 +48,89 @@ func SidecarPath(videoPath string, lang CaptionLang) string {
 // means an existing caption was overwritten in place).
 func WriteSidecar(videoPath string, lang CaptionLang, body string, overwrite bool) (path string, created bool, err error) {
 	path = SidecarPath(videoPath, lang)
-	_, statErr := os.Stat(path)
-	exists := statErr == nil
-
-	if exists && !overwrite {
-		return "", false, &sidecarExistsError{path: path}
-	}
-
 	if len(body) > MaxTrackBytes {
 		return "", false, fmt.Errorf("track body is %d bytes, over the %d byte cap; refusing to write it", len(body), MaxTrackBytes)
 	}
+	if !overwrite {
+		path, err = addSidecar(filepath.Dir(path), path, body)
+		return path, err == nil, err
+	}
 
+	_, statErr := os.Stat(path)
+	exists := statErr == nil
 	if err := writeFileAtomic(path, []byte(body), 0o644); err != nil {
 		return "", false, fmt.Errorf("writing sidecar: %w", err)
 	}
 	return path, !exists, nil
+}
+
+// addSidecar writes a caption that must not exist yet, reaching nothing
+// outside root even when a folder in between is swapped for a link meanwhile.
+func addSidecar(root, path, body string) (string, error) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return "", fmt.Errorf("writing sidecar: %w", err)
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", fmt.Errorf("writing sidecar: %w", err)
+	}
+	defer func() { _ = dir.Close() }()
+	err = writeNewFile(dir, rel, []byte(body), 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return "", &sidecarExistsError{path: path}
+	}
+	if err != nil {
+		return "", fmt.Errorf("writing sidecar: %w", err)
+	}
+	return path, nil
+}
+
+// writeNewFile is writeFileAtomic for a name nothing may hold yet, a dangling
+// link included: it fails with fs.ErrExist instead of replacing.
+func writeNewFile(dir *os.Root, name string, data []byte, perm os.FileMode) error {
+	if _, err := dir.Lstat(name); err == nil {
+		return fs.ErrExist
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	tmp := name + ".tmp-" + rand.Text()[:10]
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Remove(tmp) }()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = dir.Chmod(tmp, perm)
+	}
+	if err != nil {
+		return err
+	}
+
+	// Unlike a rename, a link never replaces what is there.
+	err = dir.Link(tmp, name)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// No links on exFAT and some network shares: claim the name, then rename
+	// over the claim.
+	claim, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_ = claim.Close()
+	if err := dir.Rename(tmp, name); err != nil {
+		_ = dir.Remove(name)
+		return err
+	}
+	return nil
 }
 
 // DownloadResult is the outcome of downloading and writing one track,
@@ -82,6 +152,23 @@ func DownloadTrack(ctx context.Context, c *client.Client, videoPath string, trac
 
 // DownloadTrackShifted is DownloadTrack with every line moved by shift.
 func DownloadTrackShifted(ctx context.Context, c *client.Client, videoPath string, trackID, forRelease int64, langTag string, shift time.Duration, overwrite bool) (DownloadResult, error) {
+	return downloadTrack(ctx, c, trackID, forRelease, langTag, shift, func(lang CaptionLang, body string) (string, bool, error) {
+		return WriteSidecar(videoPath, lang, body, overwrite)
+	})
+}
+
+// addTrack is DownloadTrack for a new file that must stay inside root.
+func addTrack(ctx context.Context, c *client.Client, root, videoPath string, trackID, forRelease int64, langTag string) (DownloadResult, error) {
+	return downloadTrack(ctx, c, trackID, forRelease, langTag, 0, func(lang CaptionLang, body string) (string, bool, error) {
+		if len(body) > MaxTrackBytes {
+			return "", false, fmt.Errorf("track body is %d bytes, over the %d byte cap; refusing to write it", len(body), MaxTrackBytes)
+		}
+		path, err := addSidecar(root, SidecarPath(videoPath, lang), body)
+		return path, err == nil, err
+	})
+}
+
+func downloadTrack(ctx context.Context, c *client.Client, trackID, forRelease int64, langTag string, shift time.Duration, write func(CaptionLang, string) (string, bool, error)) (DownloadResult, error) {
 	lang, err := ResolveCaptionLang(langTag)
 	if err != nil {
 		return DownloadResult{}, err
@@ -94,7 +181,7 @@ func DownloadTrackShifted(ctx context.Context, c *client.Client, videoPath strin
 	if err != nil {
 		return DownloadResult{}, err
 	}
-	path, created, err := WriteSidecar(videoPath, lang, body, overwrite)
+	path, created, err := write(lang, body)
 	if err != nil {
 		return DownloadResult{}, err
 	}

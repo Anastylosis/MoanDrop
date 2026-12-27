@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +38,9 @@ type BatchResult struct {
 	ReleaseID  int64       `json:"release_id,omitempty"`
 	Confidence string      `json:"confidence,omitempty"`
 	Written    []string    `json:"written,omitempty"`
-	Err        error       `json:"-"`
+	// Langs are the languages the matched release has, for callers that list them.
+	Langs []string `json:"-"`
+	Err   error    `json:"-"`
 }
 
 // Line renders the result.
@@ -94,13 +98,16 @@ func (s BatchSummary) ExitCode() int {
 
 // BatchOptions configures RunBatch.
 type BatchOptions struct {
-	Langs           []string
-	AllLangs        bool
-	Write           bool
-	Overwrite       bool
-	HideGenerated   bool
-	PreferredKind   string // breaks ties within a language; "" for none
-	Jobs            int
+	Langs         []string
+	AllLangs      bool
+	Write         bool
+	Overwrite     bool
+	HideGenerated bool
+	PreferredKind string // breaks ties within a language; "" for none
+	Jobs          int
+	// Root, when set, is a folder no write may leave, also through a link put
+	// there during the run. It only works for new files, without Overwrite.
+	Root            string
 	FFmpeg, FFprobe string
 	Fingerprint     func(ctx context.Context, path string) (Fingerprint, error)
 	// Called once per video, never concurrently.
@@ -124,6 +131,18 @@ type fpResult struct {
 	idx int
 	fp  Fingerprint
 	err error
+}
+
+// fingerprintSafely keeps one file that panics the decoder from ending a run
+// over thousands: the workers are goroutines, which nothing else recovers.
+func fingerprintSafely(ctx context.Context, fn func(context.Context, string) (Fingerprint, error), path string) (fp Fingerprint, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "moandrop: fingerprinting %s panicked: %v\n", path, r)
+			fp, err = Fingerprint{}, errors.New("this video could not be fingerprinted")
+		}
+	}()
+	return fn(ctx, path)
 }
 
 // RunBatch runs a folder batch.
@@ -174,7 +193,7 @@ func RunBatch(ctx context.Context, c *client.Client, videos []string, opts Batch
 				if ctx.Err() != nil {
 					continue
 				}
-				fp, err := fingerprint(ctx, videos[i])
+				fp, err := fingerprintSafely(ctx, fingerprint, videos[i])
 				out <- fpResult{idx: i, fp: fp, err: err}
 			}
 		}()
@@ -265,6 +284,17 @@ func isRateLimited(err error) bool {
 	return ok && status == http.StatusTooManyRequests
 }
 
+func trackLangs(tracks []client.TrackSummary) []string {
+	var out []string
+	for _, t := range tracks {
+		if !slices.Contains(out, t.Lang) {
+			out = append(out, t.Lang)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerprint, releases []client.Release, opts BatchOptions, retry *batchRetry, abort *error, cancel context.CancelFunc) BatchResult {
 	candidates := RankCandidates(releases, fp, false)
 	if len(candidates) == 0 {
@@ -280,7 +310,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	if !ok {
 		return BatchResult{Status: BatchAmbiguous, Detail: fmt.Sprintf("%d candidates; run match on this file to choose", len(candidates))}
 	}
-	res := BatchResult{ReleaseID: top.Release.ID, Confidence: top.Confidence}
+	res := BatchResult{ReleaseID: top.Release.ID, Confidence: top.Confidence, Langs: trackLangs(top.Release.Tracks)}
 	if !opts.Write {
 		res.Status = BatchMatched
 		res.Detail = fmt.Sprintf("release %d, %s", top.Release.ID, top.Confidence)
@@ -300,6 +330,10 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	for _, t := range selected {
 		var d DownloadResult
 		err := retry.do(ctx, func() (derr error) {
+			if opts.Root != "" && !opts.Overwrite {
+				d, derr = addTrack(ctx, c, opts.Root, video, t.ID, forRelease, t.Lang)
+				return derr
+			}
 			d, derr = DownloadTrack(ctx, c, video, t.ID, forRelease, t.Lang, opts.Overwrite)
 			return derr
 		})

@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -130,5 +133,33 @@ func TestWriteFileAtomic_UnwritableDirLeavesNoFile(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("a failed write must leave no file at the target path, stat err = %v", err)
+	}
+}
+
+func TestAddSidecarNeverReplaces(t *testing.T) {
+	video := filepath.Join(t.TempDir(), "a.mp4")
+	lang := CaptionLang{Base: "en"}
+	var wg sync.WaitGroup
+	var wrote atomic.Int32
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, err := WriteSidecar(video, lang, strconv.Itoa(i), false)
+			switch {
+			case err == nil:
+				wrote.Add(1)
+			case !errors.Is(err, ErrSidecarExists):
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if wrote.Load() != 1 {
+		t.Errorf("%d writers each believed the file was theirs", wrote.Load())
+	}
+	left, err := os.ReadDir(filepath.Dir(video))
+	if err != nil || len(left) != 1 {
+		t.Errorf("left behind: %v %v", left, err)
 	}
 }

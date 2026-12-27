@@ -17,6 +17,10 @@ next to the video as plain text; an existing sidecar is never replaced
 without explicit confirmation. Lookups are anonymous and send hashes,
 not the file.
 
+`moandrop mcp` treats the AI on the other end as untrusted too. It reaches only
+the folders given on the command line, after resolving links; it can add a
+missing subtitle and change nothing else; and it never uses the account token.
+
 ## Reporting a vulnerability
 
 If you find a security issue, please open a GitHub issue or email the

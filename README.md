@@ -368,6 +368,13 @@ server supports it.
   confirms it, unlike a detected one. Worth noting, weaker evidence.
 - **by <name>** — the uploader made this subtitle and chose to be credited.
 
+## With an AI app
+
+`moandrop mcp --folder movies=/path/to/videos` lets an AI app such as Claude
+Desktop look for subtitles and save the missing ones for you. It only adds
+files, and only in the folders you name. See [docs/mcp.md](docs/mcp.md) for the
+setup and for what the AI gets to see.
+
 ## Shell integration
 
 Right-click a video → find subtitles, without opening a terminal. Files
