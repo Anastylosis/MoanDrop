@@ -98,8 +98,8 @@ The first `match` or `push` downloads ffmpeg if there is none on the computer. W
 - Do not print the account token, and do not pass it with `--token`: it would stay
   in the shell history. It belongs in the `MOANDROP_TOKEN` variable, which the user
   sets.
-- Do not repeat `--help` output while `MOANDROP_TOKEN` is set. It shows the token as
-  the default of `--token`.
+- Do not repeat `--help` output while `MOANDROP_TOKEN` is set: up to version 0.6.0
+  it shows the token as the default of `--token`.
 - Do not take the token from a browser or create an account for the user. They get
   it from the server's `/me` page.
 - Do not upload a subtitle the user has not asked to share.

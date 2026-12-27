@@ -108,7 +108,7 @@ of older versions the way the linux/macOS sources do.
 # What does the database have for this file?
 moandrop match "Some Scene (1080p).mp4"
 
-# Write the best English subtitle beside the video
+# Write the English subtitle of the best match beside the video
 moandrop match --lang en --write "Some Scene (1080p).mp4"
 
 # A whole folder (searched recursively); skips videos that already have an
@@ -180,7 +180,9 @@ already have a sidecar for `--lang` are skipped without fingerprinting;
 `--overwrite` includes them. With `--write` only a confident match is
 written: a single exact or high-confidence release. Offers, and ties
 between equally good releases, are reported as *ambiguous* and left for
-you to pick with `match` on that file. Ctrl-C stops cleanly, and `--json`
+you to pick with `match` on that file. Naming a single video is different:
+`match --write` then takes the best match even when it is only an offer, so
+look at `match` without `--write` first. Ctrl-C stops cleanly, and `--json`
 prints one object per video. `--exact` is single-file only. When videos
 matched no release and the node advertises `search`, a folder run ends with
 one line per such video naming the `moandrop search ... --write` command to
@@ -193,7 +195,8 @@ performer matches, with their tracks, and notes when more matched than are
 shown. With `--write <video>` it downloads one track beside the video: name
 it with `--track <id>`, or give `--lang` when exactly one listed track fits.
 A track found this way was timed against some other file, so its sync is
-unknown and the output says so. Exit code `2` when nothing is found.
+unknown and the output says so. Exit code `2` when nothing is found; with
+`--json` alone it prints an empty result and exits `0`.
 
 `--skip-generated` on `match` and `search` leaves out machine-generated
 subtitles; how many were left out goes to stderr.
@@ -214,6 +217,10 @@ up to 2 hours for one rate limit and up to 10 minutes for a server that
 stopped answering, such as during a restart. After that it stops, and running
 it again picks up where it left off. If the server never answered at all, it
 stops at once.
+
+`--json` works for looking things up: `match`, `search`, `trending` and
+`stats`. `push`, `details`, and `--write` on a single video or a search print
+their usual text.
 
 Exit codes: `0` success, `1` error, `2` no match — so a file-manager script
 can tell "nothing found" from "something broke". For a folder: `1` if any
@@ -332,8 +339,8 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
   is reported with your token; enough independent "fits" mark the pairing
   **sync confirmed by users** in everyone's results, and misfit reports
   reach the moderators. The answer stays on screen with an **undo** that
-withdraws your report and brings the question back. Only offered when the
-server supports it.
+  withdraws your report and brings the question back. Only offered when the
+  server supports it.
 - **What's popular**: Help → What's popular… lists the node's most
   downloaded releases with a link to each release's page. They are
   releases on the node, not files on your machine, so there is nothing to

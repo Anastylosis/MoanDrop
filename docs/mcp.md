@@ -19,7 +19,7 @@ Agents with a shell can use the skill in [llm/](../llm/README.md).
 - It sees only the folders you name with `--folder`, and nothing a link inside
   them points to elsewhere. Without one, only the first three tools exist.
 - It never replaces, moves or deletes a file, and saves only confident matches,
-  as `moandrop match --write` does.
+  as `moandrop match --write` does for a folder.
 - It cannot share subtitles, vote, or ask for them, and never uses your account
   token.
 - Your videos never leave your computer. As everywhere in MoanDrop, only parts of
