@@ -91,5 +91,6 @@ those with a subtitle to save, in the languages you asked for if you named any.
 
 A failed call returns `{"code": "...", "message": "..."}`. The codes are
 `invalid_args`, `not_found`, `folder_unavailable`, `ffmpeg_missing`, `unsupported`
-(the node lacks the feature), `rate_limited`, `node_error`, `interrupted`,
+(the node lacks the feature), `rate_limited`, `node_error`,
+`node_unreachable`, `interrupted`,
 `internal` and `failed`. Finding no subtitle is an ordinary answer, not an error.

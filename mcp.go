@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -217,11 +218,23 @@ func (m *mcpServer) explain(ctx context.Context, err error) error {
 		return &mcpError{Code: "not_found", Message: "the node has no such track"}
 	case answered:
 		return &mcpError{Code: "node_error", Message: fmt.Sprintf("the node answered with HTTP %d", status)}
+	case m.cfg.hideNames && unreachable(err):
+		return &mcpError{Code: "node_unreachable", Message: noNode}
+	case unreachable(err):
+		return &mcpError{Code: "node_unreachable", Message: noNode + ": " + m.clean(err.Error())}
 	}
 	if m.cfg.hideNames {
 		return &mcpError{Code: "failed", Message: "it failed; the reason may name a file, so it is not shown here (--hide-names)"}
 	}
 	return &mcpError{Code: "failed", Message: m.clean(err.Error())}
+}
+
+const noNode = "the node does not answer; it may be down, or --server may be wrong"
+
+// unreachable reports whether a request got no answer at all.
+func unreachable(err error) bool {
+	var e *url.Error
+	return errors.As(err, &e)
 }
 
 // clean is a message without where things are on this computer.

@@ -623,7 +623,12 @@ func (m *mcpServer) detail(r core.BatchResult) string {
 		return ""
 	case m.cfg.hideNames && r.ReleaseID != 0 && r.Status == core.BatchNoMatch && r.Detail != core.OnlyGeneratedNote:
 		return "known, but with no subtitle in the languages asked for"
+	case r.Status == core.BatchError && unreachable(r.Err):
+		return noNode
 	case r.Status == core.BatchError && m.cfg.hideNames:
+		if status, answered := client.StatusCode(r.Err); answered {
+			return fmt.Sprintf("the node answered with HTTP %d", status)
+		}
 		return "could not be processed"
 	}
 	return m.clean(r.Detail)

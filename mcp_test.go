@@ -534,6 +534,30 @@ func TestMCPBusyNodeEndsTheCall(t *testing.T) {
 	lab.wantCode(t, "rate_limited", toolVideo, toolArgs{"path": "namemarker one.mp4"})
 }
 
+// A node that is down is no fault of the videos, and naming it names no file.
+func TestMCPNodeDown(t *testing.T) {
+	for _, hide := range []bool{false, true} {
+		lab := newMCPLab(t, func(c *mcpConfig) { c.server, c.hideNames = "http://127.0.0.1:1", hide })
+		out := callInto[batchOutput](t, lab, toolFolder, toolArgs{})
+		if len(out.Videos) != 4 || out.Counts[core.BatchError] != 4 {
+			t.Fatalf("hide %v: %+v", hide, out)
+		}
+		for _, v := range out.Videos {
+			if v.Detail != noNode {
+				t.Errorf("hide %v: %q", hide, v.Detail)
+			}
+		}
+		lab.wantCode(t, "node_unreachable", toolStats, toolArgs{})
+	}
+	lab := newMCPLab(t, func(c *mcpConfig) { c.hideNames = true })
+	put(t, filepath.Join(lab.root, "p.mp4"), "broken")
+	for _, v := range callInto[batchOutput](t, lab, toolFolder, toolArgs{}).Videos {
+		if v.Status == core.BatchError && v.Detail != "could not be processed" {
+			t.Errorf("a broken file: %q", v.Detail)
+		}
+	}
+}
+
 func TestMCPPanicIsAnError(t *testing.T) {
 	lab := newMCPLab(t, nil)
 	put(t, filepath.Join(lab.root, "p.mp4"), "panic")
