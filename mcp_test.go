@@ -230,7 +230,8 @@ func treeOf(t *testing.T, dirs ...string) string {
 			if err != nil {
 				return err
 			}
-			info, err := d.Info()
+			// Not d.Info(): Windows lists a folder with an old time for a while.
+			info, err := os.Lstat(p)
 			if err != nil {
 				return err
 			}
