@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -37,13 +39,19 @@ type mcpNode struct {
 	// trackWait answers downloads of this track with a wait of so many seconds.
 	trackWait map[string]string
 	extra     []client.Release
+	features  []string
+	bodies    map[string]string // the last body of each POST path
+	// answer replaces the node's answer when it returns true.
+	answer func(w http.ResponseWriter, r *http.Request, body string) bool
+	tracks map[string]string // texts by track id
 }
 
 func oshashFor(first byte) string { return fmt.Sprintf("%016x", int(first)*0x1111111111) }
 
 func newMCPNode(t *testing.T) *mcpNode {
 	t.Helper()
-	n := &mcpNode{}
+	n := &mcpNode{bodies: map[string]string{}, tracks: map[string]string{},
+		features: []string{"search", "preview", "stats", "trending", "kinds", "metadata", "revisions", "authorship"}}
 	rel := func(id int64, first byte, title string, tracks ...client.TrackSummary) client.Release {
 		return client.Release{ID: id, OSHash: oshashFor(first), Title: title, Studio: "Studio Marker", Tracks: tracks}
 	}
@@ -54,15 +62,33 @@ func newMCPNode(t *testing.T) *mcpNode {
 		rel(4, 'c', "Twin two", client.TrackSummary{ID: 40, Lang: "en"}),
 	}
 	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
 		n.mu.Lock()
-		n.requests = append(n.requests, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		n.requests = append(n.requests, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
+		if r.Method == http.MethodPost {
+			n.bodies[r.URL.Path] = string(raw)
+		}
+		answer, features, text := n.answer, n.features, n.tracks[strings.TrimPrefix(r.URL.Path, "/api/v1/subtitles/")]
 		busy, extra, trackWait := n.busy, n.extra, n.trackWait[strings.TrimPrefix(r.URL.Path, "/api/v1/subtitles/")]
 		n.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		if answer != nil && answer(w, r, string(raw)) {
+			return
+		}
 		switch {
 		case r.URL.Path == "/api/v1/version":
-			send(client.ServerVersion{Version: "9.9.9", Features: []string{"search", "preview", "stats"}})
+			send(client.ServerVersion{Version: "9.9.9", Features: features})
+		case r.URL.Path == "/api/v1/trending":
+			send(map[string]any{"releases": []client.TrendingRelease{{Release: releases[0], WindowDownloads: 7}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/subtitles":
+			w.WriteHeader(http.StatusCreated)
+			send(client.UploadResult{TrackID: 77, ReleaseID: 7})
+		case r.URL.Path == "/api/v1/metadata":
+			send(map[string]any{"results": []client.MetadataResult{{ReleaseID: 7, Known: true, Recorded: true}}})
+		case r.URL.Path == "/api/v1/lookup/exact":
+			send(map[string]any{"releases": extra})
 		case r.URL.Path == "/api/v1/stats":
 			send(client.Stats{Tracks: 5, Releases: 4, Languages: map[string]int64{"en": 3}})
 		case r.URL.Path == "/api/v1/search":
@@ -93,6 +119,8 @@ func newMCPNode(t *testing.T) *mcpNode {
 			}
 			send(client.Preview{ID: 10, Lang: "en", Cues: 1, FirstMs: 1000, LastMs: 2000,
 				Sections: [][]client.PreviewCue{{{StartMs: 1000, EndMs: 2000, Text: "hello there"}}}})
+		case text != "":
+			send(client.Track{ID: 10, Lang: "en", Body: text})
 		case trackWait != "":
 			w.Header().Set("Retry-After", trackWait)
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -263,30 +291,13 @@ func listTools(t *testing.T, s *mcp.ClientSession) map[string]*mcp.Tool {
 	return out
 }
 
-func TestMCPToolsAndAnnotations(t *testing.T) {
-	tools := listTools(t, newMCPLab(t, nil).session)
-	if len(tools) != len(mcpToolNames) {
-		t.Fatalf("got %d tools, want %d", len(tools), len(mcpToolNames))
-	}
-	for _, name := range mcpToolNames {
-		tool := tools[name]
-		if tool == nil {
-			t.Fatalf("%s is missing", name)
-		}
-		a := tool.Annotations
-		if a.ReadOnlyHint != (name != toolSave) || a.DestructiveHint == nil || *a.DestructiveHint || a.OpenWorldHint == nil || !*a.OpenWorldHint {
-			t.Errorf("%s: wrong annotations %+v", name, a)
-		}
-	}
-}
-
 func TestMCPToolsWithoutAFolderOrDisabled(t *testing.T) {
 	none, err := newMCPFolders(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tools := listTools(t, connectMCP(t, mcpConfig{server: "http://node.test", folders: none, disable: []string{toolStats}}))
-	if len(tools) != 2 || tools[toolSearch] == nil || tools[toolPreview] == nil {
+	if len(tools) != 3 || tools[toolSearch] == nil || tools[toolPreview] == nil || tools[toolTrending] == nil {
 		t.Errorf("got %v", tools)
 	}
 	if _, err := newMCPServer(mcpConfig{folders: none, disable: []string{"nope"}}); err == nil {
@@ -300,8 +311,23 @@ func TestMCPDocsListTheTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\|").FindAllStringSubmatch(string(doc), -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\|.*\\|.*\\| (?:`([a-z]+)` )?\\|\r?$").FindAllStringSubmatch(string(doc), -1) {
 		got = append(got, m[1])
+		if toolGroups[m[1]] != m[2] {
+			t.Errorf("docs/mcp.md has %s in the group %q", m[1], m[2])
+		}
+	}
+	sources, _ := filepath.Glob("mcp*.go")
+	for _, file := range sources {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`Code: +"([a-z_]+)"`).FindAllStringSubmatch(string(src), -1) {
+			if !strings.Contains(string(doc), "`"+m[1]+"`") {
+				t.Errorf("docs/mcp.md does not explain the code %s", m[1])
+			}
+		}
 	}
 	want := slices.Clone(mcpToolNames)
 	slices.Sort(got)
@@ -317,6 +343,8 @@ func TestMCPReadToolsChangeNothing(t *testing.T) {
 	lab.call(t, toolSearch, toolArgs{"query": "marker"})
 	lab.call(t, toolPreview, toolArgs{"track_id": 10})
 	lab.call(t, toolStats, toolArgs{})
+	lab.call(t, toolTrending, toolArgs{})
+	lab.call(t, toolJobStatus, toolArgs{})
 	lab.call(t, toolFolder, toolArgs{"langs": []string{"en"}})
 	lab.call(t, toolVideo, toolArgs{"path": "namemarker one.mp4"})
 	if after := treeOf(t, lab.root, lab.outside); after != before {

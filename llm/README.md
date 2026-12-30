@@ -13,8 +13,8 @@ replaces a subtitle (`--overwrite`), saves an uncertain match, publishes somethi
 (`push`, `details`) or sends full fingerprints (`--exact`).
 
 Apps that support local MCP servers can use `moandrop mcp`, with or without the
-skill. It only adds subtitles, and only in the folders you name. See
-[mcp.md](../docs/mcp.md).
+skill. Unless you allow more, it only adds subtitles, and only in the folders you
+name. See [mcp.md](../docs/mcp.md).
 
 ## Installing the skill
 

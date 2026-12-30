@@ -1,0 +1,301 @@
+[
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Show background work"
+  },
+  "description": "How a job is going, and its result once it has ended. A tool that is not finished in time answers with a job; follow it here with wait_seconds instead of calling again and again, and do not start the same work twice.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "description": "the job; without it all jobs are listed, newest first, without their results",
+     "type": "string"
+    },
+    "wait_seconds": {
+     "description": "with id: answer when the job has ended, or after this many seconds, at most 25 (default 0)",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "job_status"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Check a folder for subtitles"
+  },
+  "description": "Which videos in a folder have subtitles on the node, and in which languages. Writes nothing. Videos are fingerprinted on this computer and never uploaded; that takes seconds per video the first time, so it works through the folder in parts: call again with next_offset for the rest. Folders: movies.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "folder": {
+     "description": "name of the folder; may be left out when there is only one",
+     "type": "string"
+    },
+    "human_only": {
+     "description": "leave out machine-generated subtitles",
+     "type": "boolean"
+    },
+    "langs": {
+     "description": "language codes; videos that already have subtitles in all of them are reported as already had and not examined",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "limit": {
+     "description": "videos to go through in this call, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "next_offset of the previous call",
+     "type": "integer"
+    },
+    "subfolder": {
+     "description": "only this path inside the folder",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "match_folder"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Find subtitles for one video"
+  },
+  "description": "Every subtitle the node has for one video, with why it matched, how sure that is, and whether the sync is known. decision says whether save_subtitles would take the best one by itself, and reason why not. Writes nothing. Folders: movies.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "folder": {
+     "description": "name of the folder; may be left out when there is only one",
+     "type": "string"
+    },
+    "human_only": {
+     "description": "leave out machine-generated subtitles",
+     "type": "boolean"
+    },
+    "id": {
+     "description": "the video's id from another result, instead of folder and path",
+     "type": "string"
+    },
+    "path": {
+     "description": "the video's path inside the folder",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "match_video"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Show the node's totals"
+  },
+  "description": "How many subtitles the node has, in which languages, and its version.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "type": "object"
+  },
+  "name": "node_stats"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Preview a subtitle"
+  },
+  "description": "A few lines from the start, middle and end of one subtitle track, with when it starts and ends. Use it to judge a track before recommending it.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "for_release": {
+     "description": "for_release of the candidate the track came from, if it had one: shows the times as they would be for that video",
+     "type": "integer"
+    },
+    "track_id": {
+     "description": "the id of a track from another tool",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "track_id"
+   ],
+   "type": "object"
+  },
+  "name": "preview_subtitle"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Save missing subtitles"
+  },
+  "description": "Write missing subtitles beside the videos, as \u003cvideo name\u003e.\u003clanguage\u003e.srt, for one video or a folder. Only confident matches are written; doubtful ones are reported as ambiguous. It never replaces an existing subtitle. Works in parts like match_folder: call again with next_offset. Folders: movies.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "folder": {
+     "description": "name of the folder; may be left out when there is only one",
+     "type": "string"
+    },
+    "human_only": {
+     "description": "leave out machine-generated subtitles",
+     "type": "boolean"
+    },
+    "id": {
+     "description": "one video, as its id from another result",
+     "type": "string"
+    },
+    "langs": {
+     "description": "language codes to save, such as en",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "limit": {
+     "description": "videos to go through in this call, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "next_offset of the previous call",
+     "type": "integer"
+    },
+    "path": {
+     "description": "one video, as its path inside the folder",
+     "type": "string"
+    },
+    "prefer_kind": {
+     "description": "when a language has several kinds: default, sdh, cc, forced or other",
+     "type": "string"
+    },
+    "subfolder": {
+     "description": "only this path inside the folder",
+     "type": "string"
+    }
+   },
+   "required": [
+    "langs"
+   ],
+   "type": "object"
+  },
+  "name": "save_subtitles"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Search for subtitles"
+  },
+  "description": "Search the node's catalogue by title, studio or performer. Use it when a video matched nothing by fingerprint. A track found this way was timed against some other file, so its sync is unknown.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "human_only": {
+     "description": "leave out machine-generated subtitles",
+     "type": "boolean"
+    },
+    "lang": {
+     "description": "only releases with a subtitle in this language, such as en",
+     "type": "string"
+    },
+    "limit": {
+     "description": "most releases to return, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "releases to skip, for paging",
+     "type": "integer"
+    },
+    "query": {
+     "description": "title, studio or performer",
+     "type": "string"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "type": "object"
+  },
+  "name": "search_subtitles"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Stop background work"
+  },
+  "description": "Stop a job. What it has done stays done, and job_status lists it.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "description": "the job to stop",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "name": "stop_job"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Show what is popular"
+  },
+  "description": "The releases people downloaded most lately, with title, studio, performers and subtitle languages. They are on the node, not on this computer.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "days": {
+     "description": "downloads of the last so many days, 1 to 90 (default: the node's)",
+     "type": "integer"
+    },
+    "limit": {
+     "description": "most releases to return, 1 to 100 (default: the node's)",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "trending"
+ }
+]

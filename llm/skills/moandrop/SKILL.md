@@ -16,9 +16,23 @@ window instead of printing an error.
 ## MCP tools first
 
 If moandrop's MCP tools are available, prefer them: `match_folder`, `match_video`,
-`search_subtitles`, `preview_subtitle`, `save_subtitles` and `node_stats`. They
-only add files, only in folders the user opened to them, and cannot upload. They
-can also show a few lines of a subtitle before it is saved, which no command does.
+`search_subtitles`, `preview_subtitle`, `save_subtitles`, `node_stats` and `trending`.
+They only add files, only in folders the user opened to them. They can also show a few
+lines of a subtitle before it is saved, which no command does. An answer with `job`
+means the work goes on: get the result from `job_status`, and do not start it again.
+
+Some tools exist only if the user allowed their group:
+
+- `save_chosen` saves the track the user picked for an ambiguous video.
+- `replace_preview`, then `replace_subtitle`. The old file is kept, and
+  `undo_replace_preview`, then `undo_replace` bring it back. Prefer these to
+  `--overwrite`, which keeps nothing.
+- `share_preview`, then `share`. Show the user every value and warning of the preview.
+- `match_exact` sends full fingerprints. Ask first.
+
+Pass on the id of a preview only after the user has seen that preview and said yes. If a tool is
+missing, its group is not allowed: say so and offer the command, or `--allow` in the
+server's settings. Do not get around it by running the command yourself.
 
 ## Getting output you can parse
 
@@ -51,13 +65,15 @@ timing is unknown; do not promise more than the result does.
 **Save a subtitle for one video.** `moandrop match --lang en --write "<video>"`.
 On a single video this takes the best candidate even if it is only an `offer`, so
 look at `moandrop match --json "<video>"` first and ask if the best one is an offer.
+To save another one from that list, name it instead of the language:
+`moandrop match --write --track <id> "<video>"`.
 
 **A whole folder.** `moandrop match --lang en --json <folder>` only looks.
 `moandrop match --lang en --write --json <folder>` saves what is missing.
 It goes through subfolders, skips videos that have a subtitle in that language, and
 saves only sure matches. Each result has a `path` and a `status`: `written`,
 `matched`, `already had`, `ambiguous`, `no match` or `error`. An ambiguous video is
-left for the user to choose: run `match` on that file. Fingerprinting takes
+left for the user to choose: run `match` on that file, then save the pick with `--track`. Fingerprinting takes
 seconds per video, and a busy server is waited for, up to two hours. The JSON comes
 in one piece at the end, so run large folders in the background.
 

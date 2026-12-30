@@ -1,6 +1,14 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/MoanSubs/client"
+)
 
 func TestIsBatchArgs(t *testing.T) {
 	dir := t.TempDir()
@@ -9,5 +17,56 @@ func TestIsBatchArgs(t *testing.T) {
 	}
 	if isBatchArgs([]string{"missing.mp4"}) {
 		t.Error("a single non-directory must stay on the single-file path")
+	}
+}
+
+func runCLI(args ...string) error {
+	root := newRoot()
+	root.SetArgs(args)
+	return root.Execute()
+}
+
+// An ambiguous video is settled by naming a track, and only one of its own.
+func TestMatchWritesTheNamedTrack(t *testing.T) {
+	video := filepath.Join(t.TempDir(), "scene.mp4")
+	if err := os.WriteFile(video, []byte(strings.Repeat("Market Day", 20_000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fp, err := core.FingerprintFile(t.Context(), "", "", video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := newMCPNode(t)
+	node.extra = []client.Release{
+		{ID: 1, OSHash: fp.OSHash.String(), Tracks: []client.TrackSummary{{ID: 10, Lang: "en"}}},
+		{ID: 2, OSHash: fp.OSHash.String(), Tracks: []client.TrackSummary{{ID: 20, Lang: "en"}}},
+	}
+	node.tracks["10"], node.tracks["20"] = srt("track 10"), srt("track 20")
+	t.Cleanup(func() { flagServer, flagToken = "", "" })
+	run := func(args ...string) error {
+		return runCLI(append([]string{"match", video, "--no-phash", "--server", node.URL}, args...)...)
+	}
+	for _, args := range [][]string{
+		{"--track", "20"}, {"--write", "--track", "0"}, {"--write", "--track", "20", "--lang", "en"},
+		{"--write", "--track", "20", "--skip-generated"}, {"--write", "--track", "20", filepath.Dir(video)}, {"--write", "--track", "30"},
+	} {
+		if err := run(args...); err == nil || !strings.Contains(err.Error(), "track") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	saved := filepath.Join(filepath.Dir(video), "scene.en.srt")
+	for _, c := range []struct{ id, more string }{{"20", ""}, {"10", "--overwrite"}} {
+		if _, err := os.Stat(saved); (err == nil) != (c.more != "") {
+			t.Fatalf("before track %s: %v", c.id, err)
+		}
+		if err := run(append([]string{"--write", "--track", c.id}, strings.Fields(c.more)...)...); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(saved); err != nil || !strings.Contains(string(b), "track "+c.id) {
+			t.Errorf("got %q %v", b, err)
+		}
+	}
+	if err := run("--write", "--track", "20"); err == nil {
+		t.Error("replaced a subtitle without --overwrite")
 	}
 }

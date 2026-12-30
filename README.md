@@ -182,7 +182,8 @@ written: a single exact or high-confidence release. Offers, and ties
 between equally good releases, are reported as *ambiguous* and left for
 you to pick with `match` on that file. Naming a single video is different:
 `match --write` then takes the best match even when it is only an offer, so
-look at `match` without `--write` first. Ctrl-C stops cleanly, and `--json`
+look at `match` without `--write` first, and name another track of that list with
+`--track <id>`. Ctrl-C stops cleanly, and `--json`
 prints one object per video. `--exact` is single-file only. When videos
 matched no release and the node advertises `search`, a folder run ends with
 one line per such video naming the `moandrop search ... --write` command to
@@ -378,10 +379,12 @@ form a file manager's "Open with" runs, `moandrop "%f"`).
 ## With an AI app
 
 `moandrop mcp --folder movies=/path/to/videos` lets an AI app such as Claude
-Desktop look for subtitles and save the missing ones for you. It only adds
-files, and only in the folders you name. See [docs/mcp.md](docs/mcp.md) for the
-setup and for what the AI gets to see. For agents with a shell there is a skill in
-[llm/](llm/README.md).
+Desktop look for subtitles and save the missing ones for you, only in the folders you
+name. Unless you allow more with `--allow`, it only adds files. It can also replace
+subtitles, keeping each old one as `<name>.<time>.moandrop-old` so that it can be
+brought back, and share yours after showing you everything that would be published.
+See [docs/mcp.md](docs/mcp.md) for the setup and for what the AI gets to see. For
+agents with a shell there is a skill in [llm/](llm/README.md).
 
 ## Shell integration
 

@@ -279,8 +279,17 @@ type candidateOutput struct {
 	Tracks     []mcpTrack `json:"tracks"`
 }
 
+const (
+	decisionSure = "sure"
+	decisionPick = "ambiguous"
+	decisionNone = "nothing"
+)
+
 type videoOutput struct {
+	jobField
 	Video      videoRef          `json:"video"`
+	Decision   string            `json:"decision,omitempty" jsonschema:"sure: save_subtitles would take the first candidate; ambiguous: the person has to pick; nothing: there is no subtitle to take"`
+	Reason     string            `json:"reason,omitempty" jsonschema:"why it is not sure"`
 	Candidates []candidateOutput `json:"candidates"`
 	Notes      []string          `json:"notes,omitempty"`
 }
@@ -294,6 +303,10 @@ func (m *mcpServer) oneVideo(folder, path, id string) (mcpVideo, error) {
 }
 
 func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in videoInput) (videoOutput, error) {
+	return m.match(ctx, req, in, false)
+}
+
+func (m *mcpServer) match(ctx context.Context, req *mcp.CallToolRequest, in videoInput, exact bool) (videoOutput, error) {
 	v, err := m.oneVideo(in.Folder, in.Path, in.ID)
 	if err != nil {
 		return videoOutput{}, err
@@ -305,32 +318,16 @@ func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in
 	defer unlock()
 
 	tell := progress(ctx, req)
-	ffmpeg, ffprobe, err := m.tools(ctx, tell)
+	fp, err := m.fingerprint(ctx, tell, v)
 	if err != nil {
 		return videoOutput{}, err
 	}
-	tell(0, 0, core.FingerprintingMessage)
-	fingerprint := m.cfg.fingerprint
-	if fingerprint == nil {
-		fingerprint = func(ctx context.Context, p string) (core.Fingerprint, error) {
-			return core.FingerprintFile(ctx, ffmpeg, ffprobe, p)
-		}
-	}
-	fp, err := m.cache.Wrap(fingerprint)(ctx, v.path)
-	if err != nil {
-		return videoOutput{}, err
-	}
-	var releases []client.Release
-	err = core.WithRetry429(ctx, func(w time.Duration) { tell(0, 0, core.ServerBusyMessage(w)) }, func() (lerr error) {
-		releases, lerr = m.client.LookupBuckets(ctx, fp.OSHash, fp.PHash)
-		return lerr
-	})
+	candidates, err := m.lookup(ctx, tell, v, fp, exact)
 	if err != nil {
 		return videoOutput{}, err
 	}
 
 	out := videoOutput{Video: m.ref(v), Candidates: []candidateOutput{}}
-	candidates := core.RankCandidates(releases, fp, false)
 	if in.HumanOnly {
 		var hidden int
 		if candidates, hidden = core.HideGenerated(candidates); hidden > 0 {
@@ -344,11 +341,8 @@ func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in
 			break
 		}
 		o := candidateOutput{
-			Confidence: c.Confidence, Evidence: core.EvidenceParts(c),
+			Confidence: c.Confidence, Evidence: evidence(c),
 			ForRelease: core.ForRelease(c), Tracks: tracks.add(c.Release.Tracks),
-		}
-		if o.Evidence == nil {
-			o.Evidence = []string{}
 		}
 		// What the video is says as much as its name does.
 		if !m.cfg.hideNames {
@@ -358,13 +352,90 @@ func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in
 		out.Candidates = append(out.Candidates, o)
 	}
 	out.Notes = tracks.note(out.Notes)
-	if len(candidates) == 0 {
-		out.Notes = append(out.Notes, core.NoMatchMessage, core.NoMatchCoverage)
+	switch _, sure := core.ConfidentMatch(candidates); {
+	case len(candidates) == 0:
+		out.Decision, out.Notes = decisionNone, append(out.Notes, core.NoMatchMessage, core.NoMatchCoverage)
 		if fp.PHash == nil {
 			out.Notes = append(out.Notes, core.NoPhashOnlyHint)
 		}
+		out.Notes = append(out.Notes, m.whereElse(v, fp, exact)...)
+	case sure && len(candidates[0].Release.Tracks) > 0:
+		out.Decision = decisionSure
+	case sure && !slices.ContainsFunc(candidates, func(c core.Candidate) bool { return len(c.Release.Tracks) > 0 }):
+		out.Decision, out.Reason = decisionNone, "the node knows this video, but has no subtitle for it"
+	case sure:
+		out.Decision, out.Reason = decisionPick, "the node has no subtitle for this exact video, only for other cuts of it"
+		out.Notes = append(out.Notes, m.howToPick(v))
+	default:
+		out.Decision, out.Reason = decisionPick, core.WhyNotConfident(candidates)
+		out.Notes = append(out.Notes, m.howToPick(v))
 	}
 	return out, nil
+}
+
+func evidence(c core.Candidate) []string {
+	if e := core.EvidenceParts(c); e != nil {
+		return e
+	}
+	return []string{}
+}
+
+// howToPick says how a doubtful match gets saved.
+func (m *mcpServer) howToPick(v mcpVideo) string {
+	if m.cfg.offers(toolChosen) {
+		return "show the person the candidates; once they have picked a track, save_chosen saves it"
+	}
+	return "show the person the candidates; to save the track they pick, they can run, " + m.command(v, "match", "--write", "--track", "<id>")
+}
+
+// whereElse says where to look when nothing matched.
+func (m *mcpServer) whereElse(v mcpVideo, fp core.Fingerprint, exact bool) []string {
+	var out []string
+	if m.cfg.offers(toolSearch) {
+		out = append(out, "search_subtitles may find it by title, studio or performer")
+	}
+	switch {
+	case exact || fp.PHash == nil:
+	case m.cfg.offers(toolExact):
+		out = append(out, "match_exact looks further, but tells the node the video's full fingerprints: ask the person first")
+	default:
+		out = append(out, "a wider search tells the node the video's full fingerprints; if the person wants that, they can run, "+m.command(v, "match", "--exact"))
+	}
+	return out
+}
+
+// fingerprint reads one video, or remembers it. The caller has the gate.
+func (m *mcpServer) fingerprint(ctx context.Context, tell func(done, total float64, message string), v mcpVideo) (core.Fingerprint, error) {
+	ffmpeg, ffprobe, err := m.tools(ctx, tell)
+	if err != nil {
+		return core.Fingerprint{}, err
+	}
+	tell(0, 0, core.FingerprintingMessage)
+	fingerprint := m.cfg.fingerprint
+	if fingerprint == nil {
+		fingerprint = func(ctx context.Context, p string) (core.Fingerprint, error) {
+			return core.FingerprintFile(ctx, ffmpeg, ffprobe, p)
+		}
+	}
+	return m.cache.Wrap(fingerprint)(ctx, v.path)
+}
+
+func (m *mcpServer) lookup(ctx context.Context, tell func(done, total float64, message string), v mcpVideo, fp core.Fingerprint, exact bool) ([]core.Candidate, error) {
+	var releases []client.Release
+	err := core.WithRetry429(ctx, func(w time.Duration) { tell(0, 0, core.ServerBusyMessage(w)) }, func() (lerr error) {
+		if exact {
+			releases, lerr = m.client.LookupExact(ctx, fp.OSHash, fp.PHash, 8)
+		} else {
+			releases, lerr = m.client.LookupBuckets(ctx, fp.OSHash, fp.PHash)
+		}
+		return lerr
+	})
+	if err != nil {
+		return nil, err
+	}
+	candidates := core.RankCandidates(releases, fp, exact)
+	m.known.put(v.path, fp, exact, candidates)
+	return candidates, nil
 }
 
 // tools resolves ffmpeg, saying so before a download that takes a while.
@@ -421,9 +492,39 @@ type batchRow struct {
 	Confidence string           `json:"confidence,omitempty"`
 	Languages  []string         `json:"languages,omitempty" jsonschema:"languages the matched release has"`
 	Written    int              `json:"written,omitempty" jsonschema:"subtitle files written"`
+	Candidates []batchCandidate `json:"candidates,omitempty" jsonschema:"when ambiguous: what it could not decide between; match_video has all of it"`
+}
+
+// maxRowCandidates keeps a folder of doubtful videos readable.
+const maxRowCandidates = 5
+
+type batchCandidate struct {
+	ReleaseID  int64    `json:"release_id,omitempty"`
+	Title      string   `json:"title,omitempty"`
+	Confidence string   `json:"confidence"`
+	Evidence   []string `json:"evidence,omitempty"`
+	Languages  []string `json:"languages,omitempty"`
+}
+
+func (m *mcpServer) rowCandidates(candidates []core.Candidate) []batchCandidate {
+	var out []batchCandidate
+	for _, c := range candidates[:min(len(candidates), maxRowCandidates)] {
+		b := batchCandidate{Confidence: c.Confidence, Evidence: core.EvidenceParts(c)}
+		for _, t := range c.Release.Tracks {
+			if l := clip(t.Lang, maxText); !slices.Contains(b.Languages, l) && len(b.Languages) < maxListed {
+				b.Languages = append(b.Languages, l)
+			}
+		}
+		if !m.cfg.hideNames {
+			b.ReleaseID, b.Title = c.Release.ID, clip(c.Release.Title, maxText)
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 type batchOutput struct {
+	jobField
 	Folder      string                   `json:"folder"`
 	TotalVideos int                      `json:"total_videos"`
 	Counts      map[core.BatchStatus]int `json:"counts" jsonschema:"videos of this call by status; matched means the node knows the video, which may still have no subtitle you want"`
@@ -433,6 +534,20 @@ type batchOutput struct {
 	NextOffset  int                      `json:"next_offset,omitempty" jsonschema:"pass as offset to go on; absent at the end, and when incomplete is true"`
 	Incomplete  bool                     `json:"incomplete,omitempty" jsonschema:"the call stopped early: repeat it with the same offset"`
 	Notes       []string                 `json:"notes,omitempty"`
+}
+
+func (o *batchOutput) goesOn(s *jobStatus) {
+	*o = batchOutput{jobField: jobField{Job: s}, Counts: map[core.BatchStatus]int{}, Languages: map[string]int{}, Videos: []batchRow{}}
+}
+
+func (o batchOutput) cutShort() bool { return o.Incomplete }
+
+func (o batchOutput) achieved() string {
+	files := 0
+	for _, r := range o.Videos {
+		files += r.Written
+	}
+	return fmt.Sprintf("%d video(s) were done and %d subtitle(s) saved, which stay", len(o.Videos), files)
 }
 
 func (m *mcpServer) matchFolder(ctx context.Context, req *mcp.CallToolRequest, in folderInput) (batchOutput, error) {
@@ -548,14 +663,26 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 		tell(float64(done), float64(len(part)), core.ServerBusyMessage(w))
 	}
 	sum := core.RunBatch(bctx, m.client, paths, opts)
-	stopped := errors.Is(context.Cause(bctx), busy)
-	if ctx.Err() != nil {
-		return batchOutput{}, &mcpError{Code: "interrupted", Message: fmt.Sprintf(
-			"the call was cancelled; %d subtitle(s) had been saved, and a new call skips those", written(sum))}
-	}
+	stopped := errors.Is(context.Cause(bctx), busy) || ctx.Err() != nil
 
-	skipped, available := 0, 0
-	for i, r := range sum.Results {
+	skipped := m.batchRows(&out, part, sum.Results, opts, stopped)
+	if stopped {
+		out.NextOffset, out.Incomplete = 0, true
+		note := "stopped before %d video(s) were finished; the same call again skips what was saved"
+		if ctx.Err() == nil {
+			note = "the node asked to wait, so %d video(s) were not finished; try the same call again in a few minutes"
+		}
+		out.Notes = append(out.Notes, fmt.Sprintf(note, skipped))
+	}
+	return out, nil
+}
+
+// batchRows turns what became of the videos into rows, counts and notes. It
+// returns how many were not finished.
+func (m *mcpServer) batchRows(out *batchOutput, part []mcpVideo, results []core.BatchResult, opts core.BatchOptions, stopped bool) (skipped int) {
+	available := 0
+	ambiguous, had := -1, -1 // the last such video
+	for i, r := range results {
 		detail := m.detail(r)
 		if stopped && errors.Is(r.Err, context.Canceled) {
 			skipped++
@@ -563,6 +690,13 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 				continue
 			}
 			r.Status, detail = core.BatchWritten, "stopped before the other languages"
+		}
+		if r.Status == core.BatchAmbiguous {
+			ambiguous = i
+			detail = core.WhyNotConfident(r.Candidates)
+		}
+		if r.Status == core.BatchHad && opts.Write {
+			had = i
 		}
 		if r.Status == core.BatchMatched {
 			switch {
@@ -581,6 +715,7 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 		row := batchRow{
 			videoRef: m.ref(part[i]), Status: r.Status, Detail: detail,
 			Confidence: r.Confidence, Languages: clipAll(r.Langs, maxListed), Written: len(r.Written),
+			Candidates: m.rowCandidates(r.Candidates),
 		}
 		if !m.cfg.hideNames {
 			row.ReleaseID = r.ReleaseID
@@ -591,12 +726,13 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 	if !opts.Write {
 		out.Available = &available
 	}
-	if stopped {
-		out.NextOffset, out.Incomplete = 0, true
-		out.Notes = append(out.Notes, fmt.Sprintf(
-			"the node asked to wait, so %d video(s) were not finished; try the same call again in a few minutes", skipped))
+	if ambiguous >= 0 {
+		out.Notes = append(out.Notes, "ambiguous videos need the person's choice: match_video lists all candidates of one with their tracks; "+m.howToPick(part[ambiguous]))
 	}
-	return out, nil
+	if had >= 0 {
+		out.Notes = append(out.Notes, m.howToReplace(part[had]))
+	}
+	return skipped
 }
 
 // hasAny reports whether the tags hold one of the wanted base languages; with
@@ -606,14 +742,6 @@ func hasAny(tags, wanted []string) bool {
 		r, err := core.ResolveCaptionLang(tag)
 		return err == nil && slices.Contains(wanted, r.Base)
 	})
-}
-
-func written(sum core.BatchSummary) int {
-	n := 0
-	for _, r := range sum.Results {
-		n += len(r.Written)
-	}
-	return n
 }
 
 // detail is a row's explanation without this computer's paths.
