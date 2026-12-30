@@ -38,6 +38,7 @@ type BatchResult struct {
 	ReleaseID  int64       `json:"release_id,omitempty"`
 	Confidence string      `json:"confidence,omitempty"`
 	Written    []string    `json:"written,omitempty"`
+	Kept       []string    `json:"kept,omitempty"` // replaced sidecars, with KeepOriginal
 	// Langs are the languages the matched release has, for callers that list them.
 	Langs []string `json:"-"`
 	// Candidates are those an ambiguous video could not be decided between.
@@ -104,6 +105,7 @@ type BatchOptions struct {
 	AllLangs      bool
 	Write         bool
 	Overwrite     bool
+	KeepOriginal  bool // with Overwrite: what is replaced stays under another name
 	HideGenerated bool
 	PreferredKind string // breaks ties within a language; "" for none
 	Jobs          int
@@ -331,6 +333,16 @@ func trackLangs(tracks []client.TrackSummary) []string {
 	return out
 }
 
+func (o BatchOptions) existing() Existing {
+	switch {
+	case !o.Overwrite:
+		return RefuseExisting
+	case o.KeepOriginal:
+		return KeepOriginal
+	}
+	return ReplaceExisting
+}
+
 func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerprint, releases []client.Release, opts BatchOptions, retry *batchRetry, abort *error, cancel context.CancelFunc) BatchResult {
 	candidates := RankCandidates(releases, fp, false)
 	if len(candidates) == 0 {
@@ -370,7 +382,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 				d, derr = addTrack(ctx, c, opts.Root, video, t.ID, forRelease, t.Lang)
 				return derr
 			}
-			d, derr = DownloadTrack(ctx, c, video, t.ID, forRelease, t.Lang, opts.Overwrite)
+			d, derr = SaveTrack(ctx, c, video, t.ID, forRelease, t.Lang, opts.existing())
 			return derr
 		})
 		switch {
@@ -387,12 +399,18 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 			return res
 		default:
 			res.Written = append(res.Written, d.Path)
+			if d.Kept != "" {
+				res.Kept = append(res.Kept, d.Kept)
+			}
 		}
 	}
 	switch {
 	case len(res.Written) > 0:
 		res.Status = BatchWritten
 		res.Detail = strings.Join(res.Written, ", ")
+		if len(res.Kept) > 0 {
+			res.Detail += "; old kept as " + strings.Join(res.Kept, ", ")
+		}
 	case had > 0:
 		res.Status = BatchHad
 		res.Detail = "sidecar already exists"

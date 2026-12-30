@@ -159,6 +159,7 @@ type DownloadResult struct {
 	Generated bool
 	Lang      CaptionLang
 	Shift     time.Duration // applied here, on top of any shift of the server's
+	Kept      string        // where the replaced sidecar is now, with KeepOriginal
 }
 
 // DownloadTrack fetches trackID — retimed for forRelease when nonzero, the
@@ -166,6 +167,65 @@ type DownloadResult struct {
 // videoPath, refusing to overwrite an existing sidecar unless overwrite is set.
 func DownloadTrack(ctx context.Context, c *client.Client, videoPath string, trackID, forRelease int64, langTag string, overwrite bool) (DownloadResult, error) {
 	return DownloadTrackShifted(ctx, c, videoPath, trackID, forRelease, langTag, 0, overwrite)
+}
+
+// Existing says what to do with a sidecar that is there already.
+type Existing int
+
+const (
+	// RefuseExisting leaves it alone and fails with ErrSidecarExists.
+	RefuseExisting Existing = iota
+	// ReplaceExisting keeps nothing of it.
+	ReplaceExisting
+	// KeepOriginal replaces it, and keeps it under another name.
+	KeepOriginal
+)
+
+// SaveTrack is DownloadTrack with a third choice for an existing sidecar.
+func SaveTrack(ctx context.Context, c *client.Client, videoPath string, trackID, forRelease int64, langTag string, existing Existing) (DownloadResult, error) {
+	if existing != KeepOriginal {
+		return DownloadTrack(ctx, c, videoPath, trackID, forRelease, langTag, existing == ReplaceExisting)
+	}
+	kept := ""
+	res, err := downloadTrack(ctx, c, trackID, forRelease, langTag, 0, func(lang CaptionLang, body string) (path string, created bool, err error) {
+		path, kept, err = replaceKeeping(videoPath, lang, body)
+		return path, err == nil && kept == "", err
+	})
+	res.Kept = kept
+	return res, err
+}
+
+// replaceKeeping writes a sidecar. One that is there is renamed first, as
+// ReplaceText does; kept is its new name, "" if there was none.
+func replaceKeeping(videoPath string, lang CaptionLang, body string) (path, kept string, err error) {
+	path = SidecarPath(videoPath, lang)
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	old, err := ReadText(dir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		path, err = AddSubtitle(dir, videoPath, lang, body)
+		return path, "", err
+	}
+	if errors.Is(err, ErrNotPlain) {
+		return "", "", fmt.Errorf("%s is a link or no plain file, so it cannot be kept under another name; nothing was changed", path)
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("reading the sidecar to keep: %w", err)
+	}
+	if len(body) > MaxTrackBytes {
+		return "", "", fmt.Errorf("track body is %d bytes, over the %d byte cap; refusing to write it", len(body), MaxTrackBytes)
+	}
+	kept, err = ReplaceText(dir, name, TextHash(old.Data), []byte(body))
+	if kept != "" {
+		kept = filepath.Join(dir, kept)
+	}
+	if err != nil {
+		err = fmt.Errorf("replacing %s: %w", path, err)
+		if kept != "" {
+			err = fmt.Errorf("%w; the one that was there is now %s", err, kept)
+		}
+		return "", kept, err
+	}
+	return path, kept, nil
 }
 
 // DownloadTrackShifted is DownloadTrack with every line moved by shift.
@@ -259,6 +319,9 @@ func (r DownloadResult) Note() string {
 	}
 	if r.Shift != 0 {
 		note += fmt.Sprintf("  (shifted by %s)", FormatShift(r.Shift))
+	}
+	if r.Kept != "" {
+		note += fmt.Sprintf("  (the old one is kept as %s)", filepath.Base(r.Kept))
 	}
 	if r.Lang.Normalized {
 		note += fmt.Sprintf("  (%s stored as %s — sidecar names take bare language codes)", r.Lang.Original, r.Lang.Base)

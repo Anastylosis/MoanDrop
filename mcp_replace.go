@@ -49,7 +49,7 @@ func (m *mcpServer) howToReplace(v mcpVideo) string {
 		return "replace_preview shows what replacing it would change"
 	}
 	return "existing subtitles are not replaced here; to do it, the person can run, " +
-		m.command(v, "match", "--write", "--overwrite", "--track", "<id>") + " (it keeps no copy of the old one)"
+		m.command(v, "match", "--write", "--overwrite", "--keep-original", "--track", "<id>") + " (it keeps the old one under another name)"
 }
 
 const (

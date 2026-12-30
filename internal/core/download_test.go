@@ -90,6 +90,38 @@ func TestDownloadTrack_OverwriteReplaces(t *testing.T) {
 	}
 }
 
+func TestSaveTrackKeepsTheOriginal(t *testing.T) {
+	srv, _ := trackServer(t, client.Track{ID: 5, Lang: "en", Body: "new body"})
+	c := client.New(srv.URL, "")
+	dir := t.TempDir()
+	video, sidecar := filepath.Join(dir, "scene.mp4"), filepath.Join(dir, "scene.en.srt")
+	save := func() (DownloadResult, error) {
+		return SaveTrack(context.Background(), c, video, 5, 0, "en", KeepOriginal)
+	}
+	if res, err := save(); err != nil || !res.Created || res.Kept != "" {
+		t.Fatalf("with nothing there: %+v %v", res, err)
+	}
+	if err := os.WriteFile(sidecar, []byte("hand-made"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := save()
+	if err != nil || res.Created || !strings.Contains(res.Note(), filepath.Base(res.Kept)) {
+		t.Fatalf("%+v %v", res, err)
+	}
+	for path, want := range map[string]string{sidecar: "new body", res.Kept: "hand-made"} {
+		if b, err := os.ReadFile(path); err != nil || string(b) != want {
+			t.Errorf("%s = %q %v, want %q", path, b, err, want)
+		}
+	}
+	// A folder has the name: it cannot be kept, so it is left alone.
+	if err := errors.Join(os.Remove(sidecar), os.Mkdir(sidecar, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := save(); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("a folder: %v", err)
+	}
+}
+
 func TestDownloadTrack_RetimedSiblingSendsForRelease(t *testing.T) {
 	srv, gotURL := trackServer(t, client.Track{ID: 5, Lang: "en", Body: "retimed"})
 	video := filepath.Join(t.TempDir(), "scene.mp4")

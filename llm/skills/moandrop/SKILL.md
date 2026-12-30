@@ -26,7 +26,7 @@ Some tools exist only if the user allowed their group:
 - `save_chosen` saves the track the user picked for an ambiguous video.
 - `replace_preview`, then `replace_subtitle`. The old file is kept, and
   `undo_replace_preview`, then `undo_replace` bring it back. Prefer these to
-  `--overwrite`, which keeps nothing.
+  `--overwrite`, which keeps nothing unless `--keep-original` is given.
 - `share_preview`, then `share`. Show the user every value and warning of the preview.
 - `match_exact` sends full fingerprints. Ask first.
 
@@ -97,7 +97,8 @@ needs an installed ffprobe for the length of the video.
 ## Ask before you do any of these
 
 - `--overwrite`, on `match` or `search`. It replaces subtitles the user has. Without
-  it, moandrop refuses and nothing is lost.
+  it, moandrop refuses and nothing is lost. Add `--keep-original`, which keeps the old
+  file, unless the user does not want that.
 - `--write` on a whole folder, if the user asked only what is available.
 - Saving an `offer`, or a subtitle found by `search`.
 - `moandrop push` and `moandrop details`. They publish under the user's account:

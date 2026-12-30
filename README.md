@@ -183,7 +183,10 @@ fingerprinted (`--jobs N` at a time, default 2) and looked up in chunks of
 each bucket entry costs one. One line per video and a summary follow
 (written / already had / ambiguous / no match / errors). Videos that
 already have a sidecar for `--lang` are skipped without fingerprinting;
-`--overwrite` includes them. With `--write` only a confident match is
+`--overwrite` includes them, and with `--write` replaces their subtitles.
+`--keep-original` keeps each replaced one beside the new one, as
+`<name>.<time>.moandrop-old`: rename it back to undo, delete it when you no longer
+need it. Both work for a single video and for `search --write` too. With `--write` only a confident match is
 written: a single exact or high-confidence release. Offers, and ties
 between equally good releases, are reported as *ambiguous* and left for
 you to pick with `match` on that file. Naming a single video is different:

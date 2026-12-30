@@ -69,4 +69,28 @@ func TestMatchWritesTheNamedTrack(t *testing.T) {
 	if err := run("--write", "--track", "20"); err == nil {
 		t.Error("replaced a subtitle without --overwrite")
 	}
+	kept := func() (out []core.Backup) {
+		out, err := core.ReadBackups(filepath.Dir(video), ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, args := range [][]string{{"--keep-original"}, {"--write", "--track", "20", "--keep-original"}, {"--overwrite", "--keep-original"}} {
+		if err := run(args...); err == nil || !strings.Contains(err.Error(), "--keep-original goes with") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if len(kept()) != 0 {
+		t.Error("--overwrite alone kept a file")
+	}
+	if err := run("--write", "--track", "20", "--overwrite", "--keep-original"); err != nil {
+		t.Fatal(err)
+	}
+	now, _ := os.ReadFile(saved)
+	if k := kept(); len(k) != 1 || !k[0].Replaced(now) || !k[0].BelongsTo(video) || !strings.Contains(string(now), "track 20") {
+		t.Fatalf("kept %+v, now %q", k, now)
+	} else if b, err := os.ReadFile(filepath.Join(filepath.Dir(video), k[0].Path)); err != nil || !strings.Contains(string(b), "track 10") {
+		t.Errorf("the old one is %q %v", b, err)
+	}
 }

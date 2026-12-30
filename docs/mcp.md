@@ -129,7 +129,8 @@ they and the video keep their names, also after a restart. An undo keeps what it
 replaces in the same way, so it can be undone too. To undo by hand, rename the old file
 back. Nothing deletes old files for you; do it yourself when you no longer want them.
 
-`moandrop match --overwrite` on the command line keeps no old file.
+On the command line, `moandrop match --write --overwrite --keep-original` keeps the old file in the
+same way, and `undo_replace_preview` finds that one too. Without `--keep-original` nothing is kept.
 
 ### Sharing
 

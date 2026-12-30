@@ -143,6 +143,29 @@ func TestRunBatch_WritesSkipsAndClassifies(t *testing.T) {
 	}
 }
 
+func TestRunBatch_KeepsOriginals(t *testing.T) {
+	var lookups atomic.Int32
+	srv := batchServer(t, []client.Release{relFor(1, 'a', "en")}, &lookups)
+	dir := t.TempDir()
+	video, fresh := mkVideo(t, dir, "had.mp4", 'a'), mkVideo(t, dir, "fresh.mp4", 'a')
+	if err := os.WriteFile(filepath.Join(dir, "had.en.srt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := RunBatch(context.Background(), client.New(srv.URL, ""), []string{video, fresh},
+		BatchOptions{Langs: []string{"en"}, Write: true, Overwrite: true, KeepOriginal: true, Jobs: 1, Fingerprint: fakeFP})
+	for _, r := range sum.Results {
+		if r.Status != BatchWritten || (r.Path == video) != (len(r.Kept) == 1) {
+			t.Fatalf("%+v", r)
+		}
+		if r.Path != video {
+			continue
+		}
+		if b, err := os.ReadFile(r.Kept[0]); err != nil || string(b) != "mine" || !strings.Contains(r.Detail, "old kept as") {
+			t.Errorf("kept %q %v; %s", b, err, r.Detail)
+		}
+	}
+}
+
 func TestRunBatch_ChunksLookups(t *testing.T) {
 	var lookups atomic.Int32
 	srv := batchServer(t, nil, &lookups)

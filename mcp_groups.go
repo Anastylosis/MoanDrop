@@ -129,7 +129,7 @@ func (c mcpConfig) instructions() string {
 	var off []string
 	for _, x := range []struct{ tool, what string }{
 		{toolChosen, "saving a doubtful match that the person picked: moandrop match <video> --write --track <id>"},
-		{toolReplace, "replacing an existing subtitle: moandrop match <video> --write --track <id> --overwrite, which keeps no copy of the old one"},
+		{toolReplace, "replacing an existing subtitle: moandrop match <video> --write --track <id> --overwrite --keep-original, which keeps the old one under another name"},
 		{toolShare, "publishing a subtitle or scene details: moandrop push <video> <subtitle>, or moandrop details <video>"},
 		{toolExact, "searching with full fingerprints: moandrop match <video> --exact"},
 	} {
