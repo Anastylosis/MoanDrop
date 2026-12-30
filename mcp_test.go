@@ -779,6 +779,17 @@ func TestMCPReportsWhatWasSavedBeforeStopping(t *testing.T) {
 	}
 }
 
+func TestMCPSaysWhoMadeWhatItSaved(t *testing.T) {
+	lab := newMCPLab(t, nil)
+	lab.node.extra = []client.Release{{ID: 9, OSHash: oshashFor('q'), Tracks: []client.TrackSummary{{ID: 90, Lang: "en"}, {ID: 91, Lang: "de", Generated: true, GeneratedSource: "detected"}}}}
+	put(t, filepath.Join(lab.root, "two langs.mp4"), "q")
+	out := callInto[batchOutput](t, lab, toolSave, toolArgs{"langs": []string{"en", "de"}, "path": "two langs.mp4"})
+	want := []savedTrack{{"en", madeBy(false, "")}, {"de", madeBy(true, "detected")}}
+	if len(out.Videos) != 1 || !slices.Equal(out.Videos[0].Saved, want) {
+		t.Errorf("got %+v, want %+v", out.Videos, want)
+	}
+}
+
 func TestMCPManyShortWaitsEnd(t *testing.T) {
 	lab := newMCPLab(t, nil)
 	// Overflows into a fraction of a second.

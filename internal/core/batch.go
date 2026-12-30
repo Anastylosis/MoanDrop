@@ -32,13 +32,14 @@ const (
 
 // BatchResult is one video's outcome.
 type BatchResult struct {
-	Path       string      `json:"path"`
-	Status     BatchStatus `json:"status"`
-	Detail     string      `json:"detail,omitempty"`
-	ReleaseID  int64       `json:"release_id,omitempty"`
-	Confidence string      `json:"confidence,omitempty"`
-	Written    []string    `json:"written,omitempty"`
-	Kept       []string    `json:"kept,omitempty"` // replaced sidecars, with KeepOriginal
+	Path       string                `json:"path"`
+	Status     BatchStatus           `json:"status"`
+	Detail     string                `json:"detail,omitempty"`
+	ReleaseID  int64                 `json:"release_id,omitempty"`
+	Confidence string                `json:"confidence,omitempty"`
+	Written    []string              `json:"written,omitempty"`
+	Saved      []client.TrackSummary `json:"-"`              // the tracks of Written
+	Kept       []string              `json:"kept,omitempty"` // replaced sidecars, with KeepOriginal
 	// Langs are the languages the matched release has, for callers that list them.
 	Langs []string `json:"-"`
 	// Candidates are those an ambiguous video could not be decided between.
@@ -399,6 +400,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 			return res
 		default:
 			res.Written = append(res.Written, d.Path)
+			res.Saved = append(res.Saved, t)
 			if d.Kept != "" {
 				res.Kept = append(res.Kept, d.Kept)
 			}

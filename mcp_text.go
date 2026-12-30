@@ -108,7 +108,7 @@ var (
 	}
 	hideBatch = hideRule{
 		shown: "folder total_videos counts.* available languages.* next_offset incomplete notes " +
-			under("videos", "id status detail confidence languages written candidates.confidence candidates.evidence candidates.languages") + hideJob,
+			under("videos", "id status detail confidence languages written saved.lang saved.made_by candidates.confidence candidates.evidence candidates.languages") + hideJob,
 		hidden: under("videos", "path release_id candidates.release_id candidates.title") + hideJobMid,
 	}
 )

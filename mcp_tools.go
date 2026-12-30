@@ -492,7 +492,13 @@ type batchRow struct {
 	Confidence string           `json:"confidence,omitempty"`
 	Languages  []string         `json:"languages,omitempty" jsonschema:"languages the matched release has"`
 	Written    int              `json:"written,omitempty" jsonschema:"subtitle files written"`
+	Saved      []savedTrack     `json:"saved,omitempty" jsonschema:"what was written"`
 	Candidates []batchCandidate `json:"candidates,omitempty" jsonschema:"when ambiguous: what it could not decide between; match_video has all of it"`
+}
+
+type savedTrack struct {
+	Lang   string `json:"lang"`
+	MadeBy string `json:"made_by" jsonschema:"human, or how it is known to be machine-made"`
 }
 
 // maxRowCandidates keeps a folder of doubtful videos readable.
@@ -716,6 +722,9 @@ func (m *mcpServer) batchRows(out *batchOutput, part []mcpVideo, results []core.
 			videoRef: m.ref(part[i]), Status: r.Status, Detail: detail,
 			Confidence: r.Confidence, Languages: clipAll(r.Langs, maxListed), Written: len(r.Written),
 			Candidates: m.rowCandidates(r.Candidates),
+		}
+		for _, t := range r.Saved[:min(len(r.Saved), maxListed)] {
+			row.Saved = append(row.Saved, savedTrack{Lang: clip(t.Lang, maxText), MadeBy: madeBy(t.Generated, t.GeneratedSource)})
 		}
 		if !m.cfg.hideNames {
 			row.ReleaseID = r.ReleaseID
