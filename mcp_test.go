@@ -173,7 +173,8 @@ func fakeFingerprint(_ context.Context, path string) (core.Fingerprint, error) {
 
 func newMCPLab(t *testing.T, change func(*mcpConfig)) *mcpLab {
 	t.Helper()
-	lab := &mcpLab{node: newMCPNode(t), root: t.TempDir(), outside: t.TempDir()}
+	// Names of their own: a random id can contain the "001" of a TempDir.
+	lab := &mcpLab{node: newMCPNode(t), root: filepath.Join(t.TempDir(), "rootmarker"), outside: filepath.Join(t.TempDir(), "outsidemarker")}
 	put(t, filepath.Join(lab.root, "namemarker one.mp4"), "a")
 	put(t, filepath.Join(lab.root, "sub", "namemarker two.mkv"), "b")
 	put(t, filepath.Join(lab.root, "sub", "twins.mp4"), "c")
