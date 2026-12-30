@@ -19,7 +19,7 @@ If moandrop's MCP tools are available, prefer them: `match_folder`, `match_video
 `search_subtitles`, `preview_subtitle`, `save_subtitles`, `node_stats` and `trending`.
 They only add files, only in folders the user opened to them. They can also show a few
 lines of a subtitle before it is saved, which no command does. An answer with `job`
-means the work goes on: get the result from `job_status`, and do not start it again.
+means the work goes on: get the result from `job_status`, and do not start it again. `stop_job` ends it.
 
 Some tools exist only if the user allowed their group:
 
