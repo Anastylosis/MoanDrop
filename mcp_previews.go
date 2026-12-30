@@ -16,6 +16,7 @@ import (
 const previewLife = time.Hour
 
 type keptPreview struct {
+	n       int
 	id      string
 	value   any
 	expires time.Time
@@ -23,20 +24,23 @@ type keptPreview struct {
 
 // mcpPreviews holds the newest preview of each kind, in memory only.
 type mcpPreviews struct {
-	now  func() time.Time
-	mu   sync.Mutex
-	kept map[string]keptPreview
+	now    func() time.Time
+	mu     sync.Mutex
+	last   int
+	newest map[string]int
+	kept   map[string]keptPreview
 }
 
 func newMCPPreviews() *mcpPreviews {
-	return &mcpPreviews{now: time.Now, kept: map[string]keptPreview{}}
+	return &mcpPreviews{now: time.Now, newest: map[string]int{}, kept: map[string]keptPreview{}}
 }
 
 func (p *mcpPreviews) add(tool string, value any) (id, expires string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	k := keptPreview{id: strings.ToLower(rand.Text()), value: value, expires: p.now().Add(previewLife)}
-	p.kept[tool] = k
+	p.last++
+	k := keptPreview{n: p.last, id: strings.ToLower(rand.Text()), value: value, expires: p.now().Add(previewLife)}
+	p.kept[tool], p.newest[tool] = k, k.n
 	return k.id, k.expires.UTC().Format(time.RFC3339)
 }
 
@@ -48,7 +52,8 @@ func lookPreview[T any](p *mcpPreviews, tool, id string) (T, string, error) {
 }
 
 // takePreview returns a preview and forgets it, so that it works once. giveBack
-// is for work that ended before it touched anything.
+// is for work that ended before it touched anything, and does nothing once
+// there was a newer preview.
 func takePreview[T any](p *mcpPreviews, tool, id string) (value T, giveBack func(), err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -60,7 +65,7 @@ func takePreview[T any](p *mcpPreviews, tool, id string) (value T, giveBack func
 	return v, func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if _, newer := p.kept[tool]; !newer {
+		if p.newest[tool] == k.n {
 			p.kept[tool] = k
 		}
 	}, nil

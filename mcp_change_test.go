@@ -363,6 +363,18 @@ func TestMCPPreviewsExpire(t *testing.T) {
 	if _, _, err := lookPreview[int](p, "a", id2); err != nil {
 		t.Error("an old preview came back over a newer one")
 	}
+	_, back, err = takePreview[int](p, "a", id2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3, _ := p.add("a", 3)
+	if _, _, err := takePreview[int](p, "a", id3); err != nil {
+		t.Fatal(err)
+	}
+	back()
+	if _, _, err := lookPreview[int](p, "a", id2); err == nil {
+		t.Error("an old preview came back after a newer one was used")
+	}
 }
 
 // withLength makes videos that the node would take a subtitle for.
