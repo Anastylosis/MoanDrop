@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 	"github.com/Anastylosis/MoanSubs/client"
 )
 
@@ -39,7 +40,11 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 func TestRunPush_UploadedWording(t *testing.T) {
+	testprobe.Use(t, "60")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !testprobe.Upload(w, r, nil) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.UploadResult{TrackID: 3, ReleaseID: 4})
 	}))
@@ -69,7 +74,11 @@ func TestRunPush_UploadedWording(t *testing.T) {
 }
 
 func TestRunPush_DuplicateWording(t *testing.T) {
+	testprobe.Use(t, "60")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !testprobe.Upload(w, r, nil) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.UploadResult{TrackID: 3, ReleaseID: 4, Duplicate: true})
 	}))
@@ -144,9 +153,12 @@ func TestRunPush_OversizeFailsBeforeFFmpegResolution(t *testing.T) {
 }
 
 func TestRunPush_AuthorshipAndDeclarationReachTheServer(t *testing.T) {
+	testprobe.Use(t, "60")
 	var got client.UploadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.UploadResult{TrackID: 3, ReleaseID: 4, Generated: true, GeneratedSource: core.GeneratedSourceDeclared})
 	}))
@@ -220,7 +232,9 @@ func revisionNode(t *testing.T, features []string, result client.UploadResult, s
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": "test", "features": features})
 	})
 	mux.HandleFunc("POST /api/v1/subtitles", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(result)
@@ -232,6 +246,7 @@ func revisionNode(t *testing.T, features []string, result client.UploadResult, s
 
 func revisionFiles(t *testing.T) (video, sub string) {
 	t.Helper()
+	testprobe.Use(t, "60")
 	dir := t.TempDir()
 	video = filepath.Join(dir, "scene.mp4")
 	sub = filepath.Join(dir, "scene.en.srt")
@@ -320,7 +335,9 @@ func TestRunPush_KindFromNameFlagAndOldNode(t *testing.T) {
 func TestRunPush_SceneDetailsReachTheServer(t *testing.T) {
 	var got client.UploadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.UploadResult{TrackID: 3, ReleaseID: 4})
 	}))
@@ -408,5 +425,29 @@ func TestRunDetails_OldNodeAndNoToken(t *testing.T) {
 	}
 	if err := runDetails(context.Background(), video, core.SceneDetails{}); err == nil || err.Error() != core.DetailsEmptyMessage {
 		t.Errorf("err = %v, want empty", err)
+	}
+}
+
+func TestRunPush_NoPhashSendsTheLengthOrNothing(t *testing.T) {
+	srv, got := revisionNode(t, nil, client.UploadResult{TrackID: 1, ReleaseID: 2}, http.StatusCreated)
+	video, sub := revisionFiles(t)
+	testprobe.None(t)
+	t.Cleanup(func() { flagServer, flagToken, flagFFprobe = "", "", "" })
+	push := func() error {
+		return runCLI("push", video, sub, "--no-phash", "--server", srv.URL, "--token", "tok")
+	}
+	if err := push(); err == nil || !strings.Contains(err.Error(), "leave out --no-phash") {
+		t.Errorf("no ffprobe: %v", err)
+	}
+	testprobe.Use(t, "N/A")
+	if err := push(); err == nil || !strings.Contains(err.Error(), "ffprobe finds none") || strings.Contains(err.Error(), "--no-phash") {
+		t.Errorf("no length: %v", err)
+	}
+	if got.OSHash != "" {
+		t.Errorf("something was sent: %+v", got)
+	}
+	testprobe.Use(t, "75.25")
+	if err := push(); err != nil || got.DurationMs != 75_250 || got.PHash != "" {
+		t.Errorf("%v, server saw %+v", err, got)
 	}
 }

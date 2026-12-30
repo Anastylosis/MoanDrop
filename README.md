@@ -98,6 +98,12 @@ cache, then the download. Set `MOANDROP_NO_DOWNLOAD=1` to disable the
 download step entirely; without ffmpeg reachable any other way,
 `--no-phash` still matches byte-identical files by their file hash alone.
 
+`push --no-phash` shares with the file hash alone, but the server takes no
+subtitle without the video's length, so it still needs `ffprobe`. It uses one
+that is there already and never downloads it. If there is none, or the length
+cannot be read, it says so and shares nothing. The window does the same when it
+shares and cannot get ffmpeg.
+
 Windows' pin trails the others because gyan.dev only mirrors its most
 recent release under a fixed, versioned URL — it doesn't keep an archive
 of older versions the way the linux/macOS sources do.

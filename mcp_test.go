@@ -24,6 +24,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 	"github.com/Anastylosis/MoanSubs/client"
 	"github.com/Anastylosis/MoanSubs/hash"
 )
@@ -83,6 +84,9 @@ func newMCPNode(t *testing.T) *mcpNode {
 		case r.URL.Path == "/api/v1/trending":
 			send(map[string]any{"releases": []client.TrendingRelease{{Release: releases[0], WindowDownloads: 7}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/subtitles":
+			if !testprobe.Upload(w, r, nil) {
+				return
+			}
 			w.WriteHeader(http.StatusCreated)
 			send(client.UploadResult{TrackID: 77, ReleaseID: 7})
 		case r.URL.Path == "/api/v1/metadata":

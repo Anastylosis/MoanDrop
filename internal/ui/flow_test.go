@@ -20,6 +20,7 @@ import (
 	"github.com/Anastylosis/mediahash/oshash"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 )
 
 // noFFmpegEnv makes core.FindFFmpeg fail deterministically (empty PATH, no
@@ -29,10 +30,13 @@ import (
 // fixture file with no real ffmpeg present.
 func noFFmpegEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("MOANDROP_FFMPEG", "")
-	t.Setenv("MOANDROP_FFPROBE", "")
-	t.Setenv("MOANDROP_NO_DOWNLOAD", "1")
+	testprobe.None(t)
+	testprobe.Use(t, "60") // sharing needs the video's length even so
+}
+
+func TestMain(m *testing.M) {
+	testprobe.Main()
+	os.Exit(m.Run())
 }
 
 // tempVideo writes a small fixture file distinguishable by seed — oshash
@@ -403,7 +407,9 @@ func uploadServer(t *testing.T, result client.UploadResult) (*httptest.Server, *
 	t.Helper()
 	var got client.UploadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	}))
@@ -487,6 +493,52 @@ func TestShareSidecar_WithTokenPushesAndReportsLanguage(t *testing.T) {
 	}
 	if u.status.Text != "uploaded as track 8 (release 9)" {
 		t.Errorf("status = %q, want the upload wording", u.status.Text)
+	}
+}
+
+// Without ffmpeg the window shares by the exact file hash, with the length
+// from ffprobe, or says why it cannot and sends nothing.
+func TestShareSidecar_WithoutFFmpegNeedsTheLength(t *testing.T) {
+	for name, c := range map[string]struct {
+		prepare func(t *testing.T)
+		want    error
+	}{
+		"ffprobe alone":      {func(*testing.T) {}, nil},
+		"no ffprobe":         {testprobe.None, core.ErrNoFFprobe},
+		"no readable length": {func(t *testing.T) { testprobe.Use(t, "N/A") }, core.ErrNoLength},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noFFmpegEnv(t)
+			c.prepare(t)
+			u, doneCh := newFlowApp(t)
+			video, _ := videoWithSidecar(t, "scene.mp4", "scene.en.srt")
+			srv, gotReq := uploadServer(t, client.UploadResult{TrackID: 8, ReleaseID: 9})
+			setServerURL(u.app.Preferences(), srv.URL)
+			setToken(u.app.Preferences(), "tok")
+			u.videoPath = video
+			u.refreshShareSection(video)
+			tapButtonOn(t, u.win, "Share")
+			waitDo(t, doneCh) // feature probe
+			waitDo(t, doneCh) // ffmpeg resolution
+			waitDo(t, doneCh) // push completes
+			if c.want == nil {
+				if gotReq.DurationMs != 60_000 || gotReq.PHash != "" {
+					t.Errorf("server saw %+v", gotReq)
+				}
+				return
+			}
+			if gotReq.OSHash != "" {
+				t.Errorf("something was sent: %+v", gotReq)
+			}
+			// The dialog wraps its lines.
+			all := strings.Join(strings.Fields(strings.Join(collectTexts(topOverlay(u.win)), " ")), " ")
+			if !strings.Contains(strings.ToLower(all), strings.ToLower(c.want.Error())) {
+				t.Errorf("the dialog says %q, want %q", all, c.want)
+			}
+			if u.shareBusy {
+				t.Error("the share flow is still busy")
+			}
+		})
 	}
 }
 
@@ -683,7 +735,9 @@ func authorshipUploadServer(t *testing.T, result client.UploadResult) (*httptest
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": "test", "features": []string{"lookup", "authorship"}})
 	})
 	mux.HandleFunc("POST /api/v1/subtitles", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
@@ -786,7 +840,9 @@ func revisionsServer(t *testing.T, features []string, result client.UploadResult
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": "test", "features": features})
 	})
 	mux.HandleFunc("POST /api/v1/subtitles", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})

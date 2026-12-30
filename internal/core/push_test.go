@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 	"github.com/Anastylosis/MoanSubs/client"
 )
 
@@ -17,9 +19,12 @@ import (
 // request body the client actually sent.
 func uploadServer(t *testing.T, result client.UploadResult) (*httptest.Server, *client.UploadRequest) {
 	t.Helper()
+	testprobe.Use(t, "60")
 	var got client.UploadRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&got)
+		if !testprobe.Upload(w, r, &got) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	}))
@@ -94,13 +99,14 @@ func TestReadSubtitle_OversizeBodyRejected(t *testing.T) {
 }
 
 func TestPushSidecar_NoTokenSurfacesClientError(t *testing.T) {
+	testprobe.Use(t, "60")
 	dir := t.TempDir()
 	video := filepath.Join(dir, "scene.mp4")
 	_ = os.WriteFile(video, []byte("v"), 0o644)
 	sub := writeSub(t, dir, "scene.en.srt", "body")
 	c := client.New("http://127.0.0.1:0", "") // no token, never actually dialed
 
-	if _, err := PushSidecar(context.Background(), c, video, "en", mustReadSubtitle(t, sub), "", "", PushOptions{}); err == nil {
+	if _, err := PushSidecar(context.Background(), c, video, "en", mustReadSubtitle(t, sub), "", "", PushOptions{}); err == nil || errors.Is(err, ErrNoFFprobe) || errors.Is(err, ErrNoLength) {
 		t.Fatal("want the client's own no-token error")
 	}
 }
@@ -160,9 +166,12 @@ func TestPushSidecar_SendsAuthorshipAndDeclaration(t *testing.T) {
 // a server predating the authorship feature must see the request it always
 // did — no authorship key, no generated key.
 func TestPushSidecar_ZeroOptionsSendNoFields(t *testing.T) {
+	testprobe.Use(t, "60")
 	var raw map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&raw)
+		if !testprobe.Upload(w, r, &raw) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(client.UploadResult{TrackID: 1, ReleaseID: 2})
 	}))
@@ -311,5 +320,81 @@ func TestValidateKind(t *testing.T) {
 		if err := ValidateKind(c.kind, c.label); (err == nil) != c.ok {
 			t.Errorf("ValidateKind(%q, %q) = %v, want ok=%v", c.kind, c.label, err, c.ok)
 		}
+	}
+}
+
+func TestMain(m *testing.M) {
+	testprobe.Main()
+	os.Exit(m.Run())
+}
+
+// The node refuses an upload without the video's length, so sharing by the
+// exact file hash alone still has to read it, and to stop before the network
+// when it cannot.
+func TestPushSidecar_WithoutFFmpegStillSendsTheLength(t *testing.T) {
+	srv, got := uploadServer(t, client.UploadResult{TrackID: 1, ReleaseID: 2})
+	testprobe.None(t)
+	testprobe.Use(t, "61.504")
+	video := writeSub(t, t.TempDir(), "scene.mp4", "video bytes")
+	push := func(ffprobe string) error {
+		_, err := PushSidecar(context.Background(), client.New(srv.URL, "tok"), video, "en", []byte("b"), "", ffprobe, PushOptions{})
+		return err
+	}
+	if err := push(""); err != nil {
+		t.Fatal(err)
+	}
+	if got.DurationMs != 61_500 || got.PHash != "" || got.OSHash == "" {
+		t.Errorf("sent %+v", got)
+	}
+
+	*got = client.UploadRequest{}
+	for _, seconds := range []string{"", "N/A", "0", "-3", "0.0001"} {
+		testprobe.Use(t, seconds)
+		if err := push(""); !errors.Is(err, ErrNoLength) {
+			t.Errorf("length %q: %v", seconds, err)
+		}
+	}
+	testprobe.Use(t, "60")
+	if err := push(filepath.Join(t.TempDir(), "nothing")); !errors.Is(err, ErrNoFFprobe) {
+		t.Errorf("an ffprobe that is not there: %v", err)
+	}
+	t.Setenv("MOANDROP_FFPROBE", "")
+	if err := push(""); !errors.Is(err, ErrNoFFprobe) || !strings.Contains(err.Error(), "Install ffmpeg") {
+		t.Errorf("no ffprobe: %v", err)
+	}
+	if got.OSHash != "" {
+		t.Errorf("something was sent: %+v", got)
+	}
+}
+
+// One that an earlier run downloaded is used, but none is fetched.
+func TestFindFFprobe_UsesTheCacheAndNeverDownloads(t *testing.T) {
+	testprobe.None(t)
+	t.Setenv("MOANDROP_NO_DOWNLOAD", "")
+	setTempCache(t, t.TempDir())
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	t.Cleanup(srv.Close)
+	build := ffBuild{version: "1", ffmpegName: "ffmpeg.exe", ffprobeName: "ffprobe.exe", ffmpegURL: srv.URL, ffprobeURL: srv.URL}
+	if p, err := findFFprobe("", build); err == nil {
+		t.Errorf("found %s", p)
+	}
+	dir, err := ffmpegCacheDir("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := filepath.Join(dir, "ffprobe.exe")
+	if err := os.WriteFile(cached, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := findFFprobe("", build); err != nil || p != cached {
+		t.Errorf("got %q %v, want the cached one", p, err)
+	}
+	t.Setenv("MOANDROP_NO_DOWNLOAD", "1")
+	if _, err := findFFprobe("", build); err == nil {
+		t.Error("used the cache although that is turned off")
+	}
+	if hit {
+		t.Error("asked for a download")
 	}
 }

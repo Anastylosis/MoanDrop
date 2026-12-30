@@ -91,7 +91,8 @@ comes from a name like `clip.en.srt`, or from `--lang`. The file must be UTF-8.
 **What does the server have?** `moandrop stats --json` and `moandrop trending --json`.
 
 The first `match` or `push` downloads ffmpeg if there is none on the computer. With
-`--no-phash` it is not needed, but then only identical files match.
+`--no-phash` it is not needed, but then only identical files match, and `push` still
+needs an installed ffprobe for the length of the video.
 
 ## Ask before you do any of these
 

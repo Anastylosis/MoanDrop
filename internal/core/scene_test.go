@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 	"github.com/Anastylosis/MoanSubs/client"
 )
 
@@ -39,9 +39,12 @@ func TestParsePerformers(t *testing.T) {
 }
 
 func TestPushSidecar_OmitsZeroSceneDetails(t *testing.T) {
+	testprobe.Use(t, "60")
 	var raw map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&raw)
+		if !testprobe.Upload(w, r, &raw) {
+			return
+		}
 		_, _ = w.Write([]byte(`{"track_id":1,"release_id":2}`))
 	}))
 	t.Cleanup(srv.Close)

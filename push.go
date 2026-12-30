@@ -39,7 +39,7 @@ copy the token from <server>/me.`,
 		},
 	}
 	cmd.Flags().StringVar(&lang, "lang", "", "subtitle language (default: read from a <stem>.<lang>.srt filename)")
-	cmd.Flags().BoolVar(&noPhash, "no-phash", false, "skip ffmpeg; upload with the exact file hash only")
+	cmd.Flags().BoolVar(&noPhash, "no-phash", false, "skip the perceptual hash and upload with the exact file hash only; needs ffprobe for the video's length, and downloads nothing")
 	cmd.Flags().StringVar(&authorship, "authorship", "", "who made it: "+strings.Join(authorshipHelp(), "; ")+" (default: say nothing — the server assumes shared)")
 	cmd.Flags().BoolVar(&generated, "generated", false, "declare "+core.GeneratedDeclarationLabel)
 	cmd.Flags().Int64Var(&revises, "revises", 0, "upload as a corrected version of this track id (must be the latest version, same video and language)")
@@ -118,16 +118,19 @@ func runPush(ctx context.Context, videoPath, subPath, lang string, noPhash bool,
 		}
 	}
 
-	var ffmpeg, ffprobe string
+	ffmpeg, ffprobe := "", flagFFprobe
 	if !noPhash {
 		ffmpeg, ffprobe, err = core.EnsureFFmpeg(ctx, flagFFmpeg, flagFFprobe)
 		if err != nil {
-			return fmt.Errorf("%w (or pass --no-phash to upload with the exact file hash only)", err)
+			return fmt.Errorf("%w (--no-phash uploads with the exact file hash only, which needs just ffprobe)", err)
 		}
 	}
 	fmt.Fprintln(os.Stderr, core.FingerprintingMessage)
 
 	res, err := core.PushSidecar(ctx, client.New(flagServer, flagToken), videoPath, lang, body, ffmpeg, ffprobe, opts)
+	if noPhash && errors.Is(err, core.ErrNoFFprobe) {
+		return fmt.Errorf("%w; or leave out --no-phash, and MoanDrop can download it", err)
+	}
 	if err != nil {
 		return err
 	}

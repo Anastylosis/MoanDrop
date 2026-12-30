@@ -258,11 +258,32 @@ func (m *mcpServer) planUpload(ctx context.Context, tell func(done, total float6
 		return err
 	}
 	if fp.DurationMs <= 0 {
-		return &mcpError{Code: "ffmpeg_missing", Message: "the node takes a subtitle only with the length of the video, which needs ffmpeg; this server runs without it (--no-phash), or the video has no readable length"}
+		if fp.DurationMs, err = m.length(ctx, p.video); err != nil {
+			return err
+		}
 	}
 	p.oshash = fp.OSHash.String()
 	p.upload = core.BuildUpload(p.video.path, lang, fp, []byte(body), opts)
 	return nil
+}
+
+// length reads what the fingerprint lacks with --no-phash.
+func (m *mcpServer) length(ctx context.Context, v mcpVideo) (int64, error) {
+	ms, err := core.VideoLength(ctx, m.cfg.ffprobe, v.path)
+	for _, known := range []struct {
+		err       error
+		code, add string
+	}{
+		{core.ErrNoFFprobe, "ffmpeg_missing", "; or start this server without --no-phash, and it can download one"},
+		{core.ErrNoLength, "refused", ""},
+	} {
+		if errors.Is(err, known.err) {
+			// The cause names paths on this computer.
+			fmt.Fprintln(os.Stderr, m.redact("moandrop mcp: "+err.Error()))
+			return 0, &mcpError{Code: known.code, Message: known.err.Error() + known.add}
+		}
+	}
+	return ms, err
 }
 
 // subtitleFile finds the subtitle to share: the one named, or the only one.

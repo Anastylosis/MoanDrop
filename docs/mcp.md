@@ -95,7 +95,7 @@ above all `share`.
 | `--allow group,group` | turn on `choose`, `replace`, `share` or `exact` |
 | `--hide-names` | keep file names and matched titles from the AI |
 | `--disable tool,tool` | leave tools out, such as `save_subtitles` |
-| `--no-phash` | no ffmpeg; finds only byte-identical files, and cannot share subtitles |
+| `--no-phash` | no ffmpeg; finds only byte-identical files. Sharing a subtitle still needs `ffprobe`, for the length of the video, and does not download it |
 | `--server`, `--ffmpeg`, `--ffprobe` | as for the other commands |
 
 If ffmpeg is not installed, the first look at a video downloads it once, as
@@ -186,11 +186,11 @@ ordinary answer, not an error.
 | `no_preview` | the preview was used, is too old, or was replaced by a newer one |
 | `changed` | something is not as the preview showed it; nothing was done |
 | `no_token` | sharing without an account token, or the node does not accept it |
-| `refused` | this may not be shared, or the node refused it; nothing was published |
+| `refused` | this may not be shared (it is no subtitle, or the video has no readable length), or the node refused it; nothing was published |
 | `uncertain` | the node did not answer clearly, so it may have been published. Trying again is safe: the same subtitle is never stored twice |
 | `busy` | six jobs are running or waiting |
 | `folder_unavailable` | the folder is not there, such as a drive that is not connected |
-| `ffmpeg_missing` | ffmpeg is needed and could not be used |
+| `ffmpeg_missing` | ffmpeg or ffprobe is needed and could not be used |
 | `unsupported` | the node lacks the feature |
 | `rate_limited`, `node_error`, `node_unreachable` | trouble with the node |
 | `interrupted` | the call was cancelled, or the server is closing |

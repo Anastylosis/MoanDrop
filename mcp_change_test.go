@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 	"github.com/Anastylosis/MoanSubs/client"
 	"github.com/Anastylosis/MoanSubs/hash"
 )
@@ -517,9 +518,36 @@ func TestMCPShareRefuses(t *testing.T) {
 	lab = newMCPLab(t, func(c *mcpConfig) { withLength(c); c.token = "" })
 	put(t, filepath.Join(lab.root, "namemarker one.en.srt"), srt("hello"))
 	lab.wantCode(t, "no_token", toolSharePreview, args(nil))
-	lab = newMCPLab(t, allowAll)
+}
+
+// With --no-phash the length comes from ffprobe alone, and the preview shows it.
+func TestMCPShareWithoutPhash(t *testing.T) {
+	lab := newMCPLab(t, func(c *mcpConfig) { allowAll(c); c.fingerprint, c.noPhash = nil, true })
+	put(t, filepath.Join(lab.root, "namemarker one.mp4"), strings.Repeat("Market Day", 20_000))
 	put(t, filepath.Join(lab.root, "namemarker one.en.srt"), srt("hello"))
-	lab.wantCode(t, "ffmpeg_missing", toolSharePreview, args(nil))
+	args := toolArgs{"what": "subtitle", "path": "namemarker one.mp4"}
+	testprobe.None(t)
+	lab.wantCode(t, "ffmpeg_missing", toolSharePreview, args)
+	testprobe.Use(t, "N/A")
+	lab.wantCode(t, "refused", toolSharePreview, args)
+	for _, r := range lab.node.seen() {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Errorf("a refused preview sent %s", r)
+		}
+	}
+	testprobe.Use(t, "75.25")
+	p := callInto[sharePreviewOutput](t, lab, toolSharePreview, args)
+	shown := map[string]string{}
+	for _, s := range p.Sends {
+		shown[s.Field] = fmt.Sprint(s.Value)
+	}
+	if shown["duration_ms"] != "75250" || shown["phash"] != "" {
+		t.Errorf("shown: %v", shown)
+	}
+	callInto[shareOutput](t, lab, toolShare, toolArgs{"preview_id": p.PreviewID})
+	if b := lab.node.bodies["/api/v1/subtitles"]; !strings.Contains(b, `"duration_ms":75250`) || strings.Contains(b, "phash") {
+		t.Errorf("sent %s", b)
+	}
 }
 
 func TestMCPShareWhenTheNodeMisbehaves(t *testing.T) {

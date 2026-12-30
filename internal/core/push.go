@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Anastylosis/MoanSubs/client"
+	"github.com/Anastylosis/mediahash/videophash"
 )
 
 // Authorship values are the server's closed upload-time vocabulary (feature
@@ -165,8 +168,8 @@ func CheckSubtitle(name string, body []byte) error {
 // CLI's InferSidecarLang-or-flag choice, the GUI's inferred-or-asked
 // choice) — callers own that decision because only they know how to ask
 // the user for one; PushSidecar just refuses to guess with an empty tag.
-// ffmpegPath/ffprobePath empty (mirroring FingerprintFile) uploads with
-// the exact file hash only. opts is the uploader's authorship/declaration,
+// ffmpegPath empty uploads with the exact file hash only; the length still
+// comes from ffprobe, see VideoLength. opts is the uploader's authorship/declaration,
 // validated here so no surface can send a value the server would refuse.
 func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, body []byte, ffmpegPath, ffprobePath string, opts PushOptions) (PushResult, error) {
 	if lang == "" {
@@ -186,12 +189,56 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 		return PushResult{}, err
 	}
 
-	fp, err := FingerprintFile(ctx, ffmpegPath, ffprobePath, videoPath)
+	// Without ffmpeg there is no phash, but the length is needed all the same.
+	hashWith := ffprobePath
+	if ffmpegPath == "" {
+		hashWith = ""
+	}
+	fp, err := FingerprintFile(ctx, ffmpegPath, hashWith, videoPath)
+	if errors.Is(err, videophash.ErrNoDuration) {
+		return PushResult{}, fmt.Errorf("%w (%w)", ErrNoLength, err)
+	}
 	if err != nil {
 		return PushResult{}, err
 	}
+	if fp.DurationMs <= 0 {
+		if fp.DurationMs, err = VideoLength(ctx, ffprobePath, videoPath); err != nil {
+			return PushResult{}, err
+		}
+	}
 
 	return SendUpload(ctx, c, BuildUpload(videoPath, lang, fp, body, opts))
+}
+
+// ErrNoFFprobe and ErrNoLength say why a subtitle cannot be shared: the node
+// refuses one that comes without the length of its video.
+var (
+	ErrNoFFprobe = errors.New("nothing was shared: the node wants the length of the video, and reading it needs ffprobe, which was not found or cannot be run. Install ffmpeg, which has ffprobe with it, or name one in MOANDROP_FFPROBE")
+	ErrNoLength  = errors.New("nothing was shared: the node wants the length of the video, and ffprobe finds none in this file. It may be damaged or not fully downloaded: check that it plays to the end")
+)
+
+// VideoLength reads the length of a video in milliseconds, always more than 0.
+// explicit is as for FindFFprobe: nothing is ever downloaded for this.
+func VideoLength(ctx context.Context, explicit, videoPath string) (int64, error) {
+	ffprobe, err := FindFFprobe(explicit)
+	if err != nil {
+		if explicit == "" && os.Getenv("MOANDROP_FFPROBE") == "" {
+			return 0, ErrNoFFprobe
+		}
+		return 0, fmt.Errorf("%w (%w)", ErrNoFFprobe, err)
+	}
+	seconds, err := videophash.Duration(ctx, ffprobe, videoPath)
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if err != nil {
+		return 0, fmt.Errorf("%w (%w)", ErrNoLength, err)
+	}
+	ms := int64(math.Round(seconds * 1000))
+	if ms <= 0 {
+		return 0, ErrNoLength
+	}
+	return ms, nil
 }
 
 // BuildUpload is the request that shares body: every value in it leaves the

@@ -493,8 +493,9 @@ func (u *appUI) castUnvote(trackID int64, counts *widget.Label, rebuild func()) 
 // resolveFFmpegForShare finds ffmpeg the same way startVideo does
 // (core.FindFFmpeg first, else EnsureFFmpeg's pinned download) so a push
 // phashes the video exactly like match already did. Unlike startVideo it
-// has no further fallback dialog: a push still fingerprints and uploads on
-// oshash alone when ffmpeg can't be had, the same as --no-phash.
+// has no further fallback dialog: when ffmpeg can't be had, a push uploads
+// on oshash alone, the same as --no-phash. core.PushSidecar then looks for
+// ffprobe by itself, and refuses if the video's length cannot be read.
 func (u *appUI) resolveFFmpegForShare(onReady func(ffmpeg, ffprobe string)) {
 	if ffmpeg, ffprobe, err := core.FindFFmpeg("", ""); err == nil {
 		onReady(ffmpeg, ffprobe)

@@ -12,11 +12,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Anastylosis/MoanDrop/internal/testprobe"
 )
 
 const asProgram = "MOANDROP_TEST_AS_PROGRAM"
 
 func TestMain(m *testing.M) {
+	testprobe.Main()
 	if os.Getenv(asProgram) != "" {
 		main()
 		return

@@ -43,6 +43,26 @@ func locate(explicit, envVar, name string) (string, error) {
 	return p, nil
 }
 
+// FindFFprobe finds ffprobe alone, where EnsureFFmpeg would, but never
+// downloads it.
+func FindFFprobe(explicit string) (string, error) {
+	return findFFprobe(explicit, ffBuilds[runtime.GOOS+"/"+runtime.GOARCH])
+}
+
+func findFFprobe(explicit string, build ffBuild) (string, error) {
+	p, err := locate(explicit, "MOANDROP_FFPROBE", "ffprobe")
+	if err == nil {
+		_, err = exec.LookPath(p)
+		return p, err
+	}
+	if base, derr := os.UserCacheDir(); derr == nil && build.ffprobeName != "" && os.Getenv("MOANDROP_NO_DOWNLOAD") != "1" {
+		if p, lerr := exec.LookPath(filepath.Join(base, "moandrop", "ffmpeg", build.version, build.ffprobeName)); lerr == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
 // ffBuild pins one auto-downloadable ffmpeg+ffprobe pair for a GOOS/GOARCH.
 // ffprobeURL is empty when ffprobe ships inside the ffmpeg zip (gyan.dev's
 // essentials build); otherwise the two are separate zips.
