@@ -165,6 +165,17 @@ func TestMCPHideRulesAreComplete(t *testing.T) {
 	}
 }
 
+func TestVisible(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\u2800b\u034f\U000E0101": "a[U+2800]b[U+034F][U+E0101]",
+		"❤️ 👩\u200d💻 日本\n":         "❤️ 👩\u200d💻 日本\n",
+	} {
+		if got := visible(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
 func TestMCPPolish(t *testing.T) {
 	m := &mcpServer{cfg: mcpConfig{token: secretToken}}
 	in := searchOutput{Total: 1 << 62, Releases: []searchRelease{{ReleaseID: 1<<62 + 1, Title: "a\u202eb\u200b\x1b[2J \U000E0041 👩\u200d💻\tc\nd", Studio: "x" + secretToken + "y"}}}
