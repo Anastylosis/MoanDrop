@@ -4,8 +4,8 @@ fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4 h1:149/+Wa5EsLLXfyj2pdTmvn
 fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4/go.mod h1:RVwqP9nYMo7h5zViCBHri2FgjXF7H2cub7MAq4NSoLs=
 github.com/Anastylosis/MoanSubs v0.9.0 h1:Z8W0w/Y0/wG81kG+Eo1klaiScqSClzA72KN4dpsy9/g=
 github.com/Anastylosis/MoanSubs v0.9.0/go.mod h1:OFNzvOCGCHF7k+5C+Ou8kOxozzr61eNy3ZPMV+6tvgg=
-github.com/Anastylosis/mediahash v0.2.0 h1:sqFvohMY8oDtrA1oEtBrkC90SFtjKjIi2YzRnX6Pm6A=
-github.com/Anastylosis/mediahash v0.2.0/go.mod h1:m6k4r5Bimv420xZf15NQe5QcT7Rw48byqgh+yTDU1AU=
+github.com/Anastylosis/mediahash v0.3.0 h1:XlLeJpg1Ht8c0o9F1Ijb7JIJuT0xnVJaY50IRKbxNsw=
+github.com/Anastylosis/mediahash v0.3.0/go.mod h1:m6k4r5Bimv420xZf15NQe5QcT7Rw48byqgh+yTDU1AU=
 github.com/Anastylosis/stashbox-go v0.2.0 h1:fc+BwTqZtTObcP/w8/LVxP+Lcdcv7rptVnaA+crvwWw=
 github.com/Anastylosis/stashbox-go v0.2.0/go.mod h1:SB2rt5oPJKr8UtodkpsfQ9vT2eRUgZot72oBAYmvro8=
 github.com/Anastylosis/subtitlematch v0.4.0 h1:yCO48mnNWXQpN4jvkDy6J4/bxztDb/1GUzVTGXK8+TE=
