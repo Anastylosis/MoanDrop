@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Anastylosis/MoanSubs/client"
 )
@@ -33,6 +35,39 @@ func (d SceneDetails) Validate() error {
 	}
 	if _, err := time.Parse(DateLayout, d.Date); err != nil {
 		return fmt.Errorf("date %q: want YYYY-MM-DD", d.Date)
+	}
+	return nil
+}
+
+// What the client library cuts longer values to, and the server refuses beyond.
+const (
+	MaxTitleRunes     = 300
+	MaxStudioRunes    = 200
+	MaxPerformers     = 50
+	MaxPerformerRunes = 100
+)
+
+// CheckLimits fails where a value would be cut or refused on its way.
+func (d SceneDetails) CheckLimits() error {
+	check := func(what, s string, most int) error {
+		if n := utf8.RuneCountInString(s); n > most {
+			return fmt.Errorf("%s has %d characters; the node takes at most %d", what, n, most)
+		}
+		if strings.ContainsFunc(s, unicode.IsControl) {
+			return fmt.Errorf("%s has a line break or another control character, which the node refuses", what)
+		}
+		return nil
+	}
+	if err := errors.Join(check("title", d.Title, MaxTitleRunes), check("studio", d.Studio, MaxStudioRunes)); err != nil {
+		return err
+	}
+	if len(d.Performers) > MaxPerformers {
+		return fmt.Errorf("%d performers are given; the node takes at most %d", len(d.Performers), MaxPerformers)
+	}
+	for _, p := range d.Performers {
+		if err := check("a performer's name", p, MaxPerformerRunes); err != nil {
+			return err
+		}
 	}
 	return nil
 }

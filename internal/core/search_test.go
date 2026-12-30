@@ -164,7 +164,7 @@ func TestSearchLangChoices(t *testing.T) {
 
 func TestSearchHint(t *testing.T) {
 	got := SearchHint("/v/Some.Scene.1080p.mp4", "en")
-	want := `no match: moandrop search "Some Scene" --write "/v/Some.Scene.1080p.mp4" --lang en`
+	want := `no match: moandrop search ` + ShellQuote("Some Scene") + ` --write ` + ShellQuote("/v/Some.Scene.1080p.mp4") + ` --lang en`
 	if got != want {
 		t.Errorf("hint = %q, want %q", got, want)
 	}

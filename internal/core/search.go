@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -52,7 +51,7 @@ func SearchLangValue(choice string) string {
 
 // SearchHint is the command that searches for an unmatched video and writes the track beside it.
 func SearchHint(videoPath, lang string) string {
-	cmd := fmt.Sprintf("moandrop search %s --write %s", strconv.Quote(CleanStem(videoPath)), strconv.Quote(videoPath))
+	cmd := fmt.Sprintf("moandrop search %s --write %s", ShellQuote(CleanStem(videoPath)), ShellQuote(videoPath))
 	if lang != "" {
 		cmd += " --lang " + lang
 	}

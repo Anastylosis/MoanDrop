@@ -40,7 +40,9 @@ type BatchResult struct {
 	Written    []string    `json:"written,omitempty"`
 	// Langs are the languages the matched release has, for callers that list them.
 	Langs []string `json:"-"`
-	Err   error    `json:"-"`
+	// Candidates are those an ambiguous video could not be decided between.
+	Candidates []Candidate `json:"-"`
+	Err        error       `json:"-"`
 }
 
 // Line renders the result.
@@ -126,6 +128,38 @@ func ConfidentMatch(candidates []Candidate) (Candidate, bool) {
 		return Candidate{}, false
 	}
 	return candidates[0], true
+}
+
+// WhyNotConfident says why ConfidentMatch decided nothing, "" if it did.
+func WhyNotConfident(candidates []Candidate) string {
+	if len(candidates) == 0 {
+		return NoMatchMessage
+	}
+	if candidates[0].Confidence == ConfidenceOffer {
+		return "only possible matches: subtitles made for another cut, or a looser likeness"
+	}
+	same := 0
+	for _, c := range candidates {
+		if c.Confidence == candidates[0].Confidence {
+			same++
+		}
+	}
+	if same > 1 {
+		return fmt.Sprintf("%d releases match equally well (%s), so none is better than the others", same, candidates[0].Confidence)
+	}
+	return ""
+}
+
+// FindTrack finds a track among the candidates, in the best one that has it.
+func FindTrack(candidates []Candidate, trackID int64) (Candidate, client.TrackSummary, bool) {
+	for _, c := range candidates {
+		for _, t := range c.Release.Tracks {
+			if t.ID == trackID {
+				return c, t, true
+			}
+		}
+	}
+	return Candidate{}, client.TrackSummary{}, false
 }
 
 type fpResult struct {
@@ -310,7 +344,7 @@ func resolveOne(ctx context.Context, c *client.Client, video string, fp Fingerpr
 	}
 	top, ok := ConfidentMatch(candidates)
 	if !ok {
-		return BatchResult{Status: BatchAmbiguous, Detail: fmt.Sprintf("%d candidates; run match on this file to choose", len(candidates))}
+		return BatchResult{Status: BatchAmbiguous, Detail: fmt.Sprintf("%d candidates; run match on this file to choose", len(candidates)), Candidates: candidates}
 	}
 	res := BatchResult{ReleaseID: top.Release.ID, Confidence: top.Confidence, Langs: trackLangs(top.Release.Tracks)}
 	if !opts.Write {

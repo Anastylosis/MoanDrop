@@ -31,6 +31,7 @@ func matchCmd() *cobra.Command {
 		jobs      int
 		skipGen   bool
 		kind      string
+		track     int64
 	)
 	cmd := &cobra.Command{
 		Use:   "match <video|folder>...",
@@ -39,7 +40,8 @@ func matchCmd() *cobra.Command {
 locally, the file itself is never uploaded), queries the server's bucketed
 lookup, and ranks candidates client-side, so the server never learns which
 candidate matched. With --write, the best track per requested language is
-downloaded and written beside the video as <stem>.<lang>.srt.
+downloaded and written beside the video as <stem>.<lang>.srt. To choose
+another one, name it with --track <id>.
 
 Given a folder (or several paths), every video inside is matched in one
 run: folders are searched recursively, videos that already have a sidecar
@@ -54,13 +56,19 @@ rate-limited), 2 if no video could be resolved.`,
 			if kind != "" && !slices.Contains(core.KindOrder, kind) {
 				return fmt.Errorf("--prefer-kind %q: want one of %s", kind, strings.Join(core.KindOrder, ", "))
 			}
+			if track < 0 || (cmd.Flags().Changed("track") && track == 0) {
+				return fmt.Errorf("--track %d: want a track id", track)
+			}
+			if track != 0 && (!write || len(langs) > 0 || allLangs || skipGen || isBatchArgs(args)) {
+				return fmt.Errorf("--track goes with --write on a single video, and without the options that choose a subtitle")
+			}
 			if isBatchArgs(args) {
 				return runBatch(cmd.Context(), args, langs, write, overwrite, allLangs, exact, noPhash, skipGen, kind, jobs)
 			}
 			if len(args) != 1 {
 				return fmt.Errorf("expected one video")
 			}
-			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash, skipGen, kind)
+			return runMatch(cmd.Context(), args[0], langs, write, overwrite, allLangs, exact, noPhash, skipGen, kind, track)
 		},
 	}
 	cmd.Flags().StringSliceVar(&langs, "lang", nil, "language(s) to download, in preference order (e.g. --lang en,de)")
@@ -71,6 +79,7 @@ rate-limited), 2 if no video could be resolved.`,
 	cmd.Flags().BoolVar(&noPhash, "no-phash", false, "skip ffmpeg entirely; byte-identical (oshash) matches only")
 	cmd.Flags().BoolVar(&skipGen, "skip-generated", false, "leave out machine-generated subtitles")
 	cmd.Flags().StringVar(&kind, "prefer-kind", "", "with --write: pick this kind where a language has several: "+strings.Join(core.KindOrder, ", "))
+	cmd.Flags().Int64Var(&track, "track", 0, "with --write on a single video: write this track of the matches instead of the best one")
 	cmd.Flags().IntVar(&jobs, "jobs", 2, "folders: how many videos to fingerprint at once")
 	return cmd
 }
@@ -161,7 +170,7 @@ func runBatch(ctx context.Context, args, langs []string, write, overwrite, allLa
 	return nil
 }
 
-func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, kind string) error {
+func runMatch(ctx context.Context, videoPath string, langs []string, write, overwrite, allLangs, exact, noPhash, skipGen bool, kind string, trackID int64) error {
 	var ffmpeg, ffprobe string
 	if !noPhash {
 		var err error
@@ -225,8 +234,15 @@ func runMatch(ctx context.Context, videoPath string, langs []string, write, over
 		return nil
 	}
 
+	if trackID != 0 {
+		cand, t, ok := core.FindTrack(candidates, trackID)
+		if !ok {
+			return fmt.Errorf("track %d is not among the matches of this video; run match without --write to see them", trackID)
+		}
+		return writeTrack(ctx, c, videoPath, cand, t, overwrite)
+	}
 	if len(langs) == 0 && !allLangs {
-		return fmt.Errorf("--write needs --lang (e.g. --lang en) or --all-languages")
+		return fmt.Errorf("--write needs --lang (e.g. --lang en), --all-languages or --track")
 	}
 	return writeMatches(ctx, c, videoPath, candidates, langs, kind, allLangs, overwrite)
 }
@@ -265,18 +281,24 @@ func writeMatches(ctx context.Context, c *client.Client, videoPath string, candi
 		os.Exit(exitNoMatch)
 	}
 
-	forRelease := core.ForRelease(top)
 	for _, t := range selected {
-		var res core.DownloadResult
-		err := core.WithRetry429(ctx, printBusy, func() (derr error) {
-			res, derr = core.DownloadTrack(ctx, c, videoPath, t.ID, forRelease, t.Lang, overwrite)
-			return derr
-		})
-		if err != nil {
+		if err := writeTrack(ctx, c, videoPath, top, t, overwrite); err != nil {
 			return err
 		}
-		fmt.Printf("%s %s%s\n", res.Verb(), res.Path, res.Note())
 	}
+	return nil
+}
+
+func writeTrack(ctx context.Context, c *client.Client, videoPath string, cand core.Candidate, t client.TrackSummary, overwrite bool) error {
+	var res core.DownloadResult
+	err := core.WithRetry429(ctx, printBusy, func() (derr error) {
+		res, derr = core.DownloadTrack(ctx, c, videoPath, t.ID, core.ForRelease(cand), t.Lang, overwrite)
+		return derr
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s %s%s\n", res.Verb(), res.Path, res.Note())
 	return nil
 }
 

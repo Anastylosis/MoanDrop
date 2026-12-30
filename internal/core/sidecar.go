@@ -94,12 +94,21 @@ func writeNewFile(dir *os.Root, name string, data []byte, perm os.FileMode) erro
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	tmp := name + ".tmp-" + rand.Text()[:10]
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp, err := stageFile(dir, name, data, perm)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = dir.Remove(tmp) }()
+	return placeFile(dir, tmp, name)
+}
+
+// stageFile writes data in full under a passing name beside name.
+func stageFile(dir *os.Root, name string, data []byte, perm os.FileMode) (tmp string, err error) {
+	tmp = name + ".tmp-" + rand.Text()[:10]
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
@@ -111,17 +120,26 @@ func writeNewFile(dir *os.Root, name string, data []byte, perm os.FileMode) erro
 		err = dir.Chmod(tmp, perm)
 	}
 	if err != nil {
-		return err
+		_ = dir.Remove(tmp)
+		return "", err
 	}
+	return tmp, nil
+}
 
+// hardLink is a variable for the tests, as few of them run where there are none.
+var hardLink = (*os.Root).Link
+
+// placeFile gives a staged file its name, unless something has it. tmp may be
+// left behind for the caller to remove.
+func placeFile(dir *os.Root, tmp, name string) error {
 	// Unlike a rename, a link never replaces what is there.
-	err = dir.Link(tmp, name)
+	err := hardLink(dir, tmp, name)
 	if err == nil || errors.Is(err, fs.ErrExist) {
 		return err
 	}
 	// No links on exFAT and some network shares: claim the name, then rename
 	// over the claim.
-	claim, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	claim, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -160,33 +178,68 @@ func DownloadTrackShifted(ctx context.Context, c *client.Client, videoPath strin
 // addTrack is DownloadTrack for a new file that must stay inside root.
 func addTrack(ctx context.Context, c *client.Client, root, videoPath string, trackID, forRelease int64, langTag string) (DownloadResult, error) {
 	return downloadTrack(ctx, c, trackID, forRelease, langTag, 0, func(lang CaptionLang, body string) (string, bool, error) {
-		if len(body) > MaxTrackBytes {
-			return "", false, fmt.Errorf("track body is %d bytes, over the %d byte cap; refusing to write it", len(body), MaxTrackBytes)
-		}
-		path, err := addSidecar(root, SidecarPath(videoPath, lang), body)
+		path, err := AddSubtitle(root, videoPath, lang, body)
 		return path, err == nil, err
 	})
 }
 
+// AddSubtitle writes body beside a video inside root. It never replaces a file
+// (ErrSidecarExists) and never writes outside root.
+func AddSubtitle(root, videoPath string, lang CaptionLang, body string) (string, error) {
+	if len(body) > MaxTrackBytes {
+		return "", fmt.Errorf("track body is %d bytes, over the %d byte cap; refusing to write it", len(body), MaxTrackBytes)
+	}
+	return addSidecar(root, SidecarPath(videoPath, lang), body)
+}
+
 func downloadTrack(ctx context.Context, c *client.Client, trackID, forRelease int64, langTag string, shift time.Duration, write func(CaptionLang, string) (string, bool, error)) (DownloadResult, error) {
-	lang, err := ResolveCaptionLang(langTag)
-	if err != nil {
+	// Before the download, which the node counts.
+	if _, err := ResolveCaptionLang(langTag); err != nil {
 		return DownloadResult{}, err
 	}
-	track, err := c.GetTrackFor(ctx, trackID, forRelease)
+	track, err := FetchTrack(ctx, c, trackID, forRelease, langTag)
 	if err != nil {
-		return DownloadResult{}, fmt.Errorf("downloading track %d: %w", trackID, err)
+		return DownloadResult{}, err
 	}
 	body, err := ShiftSRT(track.Body, shift)
 	if err != nil {
 		return DownloadResult{}, err
 	}
-	path, created, err := write(lang, body)
+	path, created, err := write(track.Lang, body)
 	if err != nil {
 		return DownloadResult{}, err
 	}
-	return DownloadResult{Path: path, Created: created, Generated: track.Generated, Lang: lang, Shift: shift}, nil
+	return DownloadResult{Path: path, Created: created, Generated: track.Generated, Lang: track.Lang, Shift: shift}, nil
 }
+
+// FetchedTrack is a downloaded subtitle that is not written anywhere yet.
+type FetchedTrack struct {
+	Lang            CaptionLang
+	Body            string
+	Generated       bool
+	GeneratedSource string
+}
+
+// FetchTrack downloads a track, retimed for forRelease when nonzero. An empty
+// langTag takes the language the node has for it.
+func FetchTrack(ctx context.Context, c *client.Client, trackID, forRelease int64, langTag string) (FetchedTrack, error) {
+	track, err := c.GetTrackFor(ctx, trackID, forRelease)
+	if err != nil {
+		return FetchedTrack{}, fmt.Errorf("downloading track %d: %w", trackID, err)
+	}
+	if langTag == "" {
+		langTag = track.Lang
+	}
+	lang, err := ResolveCaptionLang(langTag)
+	if err != nil {
+		return FetchedTrack{}, err
+	}
+	return FetchedTrack{Lang: lang, Body: track.Body, Generated: track.Generated, GeneratedSource: track.GeneratedSource}, nil
+}
+
+// HasCues reports whether text has at least one line with times, as every
+// subtitle file does.
+func HasCues(text string) bool { return strings.Contains(text, "-->") }
 
 // Verb is the CLI's "wrote"/"replaced" choice, exposed so the GUI's success
 // state uses the same word for the same outcome.

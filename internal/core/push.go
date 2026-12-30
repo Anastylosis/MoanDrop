@@ -132,17 +132,32 @@ func (r PushResult) uploadMessage() string {
 // Callers run it BEFORE resolving ffmpeg so an oversized file fails with
 // its own error instead of hiding behind an unrelated fingerprinting one.
 func ReadSubtitle(subPath string) ([]byte, error) {
+	info, err := os.Stat(subPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > MaxTrackBytes {
+		return nil, fmt.Errorf("%s is %d bytes, over the server's %d byte cap for a subtitle", subPath, info.Size(), MaxTrackBytes)
+	}
 	body, err := os.ReadFile(subPath)
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > MaxTrackBytes {
-		return nil, fmt.Errorf("%s is %d bytes, over the server's %d byte cap for a subtitle", subPath, len(body), MaxTrackBytes)
-	}
-	if !utf8.Valid(body) {
-		return nil, fmt.Errorf("%s is not UTF-8 text, so its accented letters would be uploaded garbled; save it as UTF-8 in a text editor and try again", subPath)
+	if err := CheckSubtitle(subPath, body); err != nil {
+		return nil, err
 	}
 	return body, nil
+}
+
+// CheckSubtitle is ReadSubtitle's check for a file that was read already.
+func CheckSubtitle(name string, body []byte) error {
+	if len(body) > MaxTrackBytes {
+		return fmt.Errorf("%s is %d bytes, over the server's %d byte cap for a subtitle", name, len(body), MaxTrackBytes)
+	}
+	if !utf8.Valid(body) {
+		return fmt.Errorf("%s is not UTF-8 text, so its accented letters would be uploaded garbled; save it as UTF-8 in a text editor and try again", name)
+	}
+	return nil
 }
 
 // PushSidecar fingerprints videoPath and uploads body (a subtitle read via
@@ -176,6 +191,13 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 		return PushResult{}, err
 	}
 
+	return SendUpload(ctx, c, BuildUpload(videoPath, lang, fp, body, opts))
+}
+
+// BuildUpload is the request that shares body: every value in it leaves the
+// computer, and nothing else does but the account token. opts must be valid.
+func BuildUpload(videoPath, lang string, fp Fingerprint, body []byte, opts PushOptions) client.UploadRequest {
+	opts.SceneDetails = opts.Trim()
 	req := client.UploadRequest{
 		OSHash:     fp.OSHash.String(),
 		DurationMs: fp.DurationMs,
@@ -183,7 +205,7 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 		Body:       string(body),
 		// The filename stem feeds the server's name-based fallback matching;
 		// it is the one piece of metadata a non-Stash user reliably has.
-		Stem:       strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath)),
+		Stem:       cutRunes(strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath)), MaxStemRunes),
 		Authorship: opts.Authorship,
 		Generated:  opts.Generated,
 		Supersedes: opts.Supersedes,
@@ -197,7 +219,21 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 	if fp.PHash != nil {
 		req.PHash = fp.PHash.String()
 	}
+	return req
+}
 
+// MaxStemRunes is where the client library cuts a file name.
+const MaxStemRunes = 255
+
+func cutRunes(s string, most int) string {
+	if r := []rune(s); len(r) > most {
+		return string(r[:most])
+	}
+	return s
+}
+
+// SendUpload sends what BuildUpload made.
+func SendUpload(ctx context.Context, c *client.Client, req client.UploadRequest) (PushResult, error) {
 	res, err := c.Upload(ctx, req)
 	if err != nil {
 		return PushResult{}, err
@@ -206,7 +242,7 @@ func PushSidecar(ctx context.Context, c *client.Client, videoPath, lang string, 
 		TrackID: res.TrackID, ReleaseID: res.ReleaseID,
 		Generated: res.Generated, GeneratedSource: res.GeneratedSource,
 		Duplicate: res.Duplicate,
-		Revision:  res.Revision, Supersedes: opts.Supersedes,
+		Revision:  res.Revision, Supersedes: req.Supersedes,
 		RevisionDeclined: res.RevisionDeclined, RevisionHint: res.RevisionHint,
 	}, nil
 }
