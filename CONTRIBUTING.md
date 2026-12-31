@@ -20,6 +20,19 @@ Nothing in this repository cross-compiles: Fyne's OpenGL bindings are
 cgo-only, so per-OS binaries come from native runners (see release.yml's
 `native-artifacts`). Don't send a PR that adds a GOOS/GOARCH matrix.
 
+To build and install it on Debian or Ubuntu (plain `go install` fails without a C
+compiler and these headers):
+
+```sh
+sudo apt install gcc libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev \
+  libxinerama-dev libxi-dev libxxf86vm-dev libxkbcommon-dev libwayland-dev \
+  wayland-protocols pkg-config
+go install github.com/Anastylosis/MoanDrop@latest
+```
+
+On Windows, build with `-ldflags -H=windowsgui` to suppress the console window
+behind the GUI (the release builds do).
+
 ## Tests
 
 `go test -race -count=1 ./...` must pass headless and with no outbound

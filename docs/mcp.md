@@ -99,7 +99,7 @@ above all `share`.
 | `--server`, `--ffmpeg`, `--ffprobe` | as for the other commands |
 
 If ffmpeg is not installed, the first look at a video downloads it once, as
-described in the [README](../README.md#ffmpeg).
+described in [usage.md](usage.md#ffmpeg).
 
 ## Preview first
 
