@@ -67,7 +67,14 @@ clear the quarantine flag once — `xattr -d com.apple.quarantine /path/to/moand
 
 **Windows**
 
-Download `moandrop-v<version>-windows-amd64.zip` from the releases page, unzip
+With [Scoop](https://scoop.sh), which also adds it to the Start menu:
+
+```powershell
+scoop bucket add anastylosis https://github.com/Anastylosis/homebrew-tap
+scoop install anastylosis/moandrop
+```
+
+Or download `moandrop-v<version>-windows-amd64.zip` from the releases page, unzip
 it anywhere and double-click `moandrop.exe`. It is unsigned, so SmartScreen
 will warn on first launch: click **More info → Run anyway**. For a right-click
 "Find subtitles" entry see [shell integration](docs/shell-integration.md).
