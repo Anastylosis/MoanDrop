@@ -57,6 +57,8 @@ jobs:
       aur-commit-email: wasylq@protonmail.com
       homebrew: true
       homebrew-tap: Anastylosis/homebrew-tap
+      # Windows: packaging/scoop, into bucket/ of the same repository.
+      scoop: true
       apt-packages: >-
         libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev
         libxinerama-dev libxi-dev libxxf86vm-dev libxkbcommon-dev
