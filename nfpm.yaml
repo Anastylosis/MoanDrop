@@ -16,3 +16,8 @@ contents:
     dst: /usr/share/icons/hicolor/256x256/apps/moandrop.png
   - src: internal/ui/fonts/OFL.txt
     dst: /usr/share/doc/moandrop/OFL.txt
+  # Both come from the release workflow.
+  - src: dist/LICENSE
+    dst: /usr/share/doc/moandrop/LICENSE
+  - src: dist/THIRD_PARTY_LICENSES.txt
+    dst: /usr/share/doc/moandrop/THIRD_PARTY_LICENSES.txt
