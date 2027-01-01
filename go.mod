@@ -6,6 +6,7 @@ require (
 	fyne.io/fyne/v2 v2.8.5
 	github.com/Anastylosis/MoanSubs v0.9.0
 	github.com/Anastylosis/mediahash v0.3.1
+	github.com/Anastylosis/shared v0.1.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/text v0.45.0

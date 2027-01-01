@@ -158,7 +158,7 @@ type chosenOutput struct {
 func (o chosenOutput) cutShort() bool   { return false }
 func (o chosenOutput) achieved() string { return "the subtitle was saved" }
 
-func (m *mcpServer) saveChosen(ctx context.Context, req *mcp.CallToolRequest, in chosenInput) (chosenOutput, error) {
+func (m *mcpServer) saveChosen(ctx context.Context, _ *mcp.CallToolRequest, in chosenInput) (chosenOutput, error) {
 	if in.TrackID <= 0 {
 		return chosenOutput{}, invalid("track_id must be the id of a track")
 	}
@@ -175,7 +175,7 @@ func (m *mcpServer) saveChosen(ctx context.Context, req *mcp.CallToolRequest, in
 	if err != nil {
 		return chosenOutput{}, err
 	}
-	got, err := m.picked(ctx, progress(ctx, req), v, []int64{in.TrackID})
+	got, err := m.picked(ctx, progress(ctx), v, []int64{in.TrackID})
 	if err != nil {
 		return chosenOutput{}, err
 	}

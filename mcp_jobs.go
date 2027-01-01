@@ -2,17 +2,16 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
-	"runtime/debug"
+	"math"
 	"slices"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Anastylosis/shared/jobs"
+	"github.com/Anastylosis/shared/mcpserve"
 )
 
 // Apps give up on a call after a minute or less, and a folder takes longer. A
@@ -24,14 +23,6 @@ const (
 	answerAfter     = 25 * time.Second
 	maxActiveJobs   = 6
 	maxFinishedJobs = 20
-)
-
-const (
-	jobRunning  = "running"
-	jobStopping = "stopping"
-	jobDone     = "done"
-	jobFailed   = "failed"
-	jobStopped  = "stopped"
 )
 
 type jobStatus struct {
@@ -54,60 +45,32 @@ type jobField struct {
 
 func (f *jobField) goesOn(s *jobStatus) { f.Job = s }
 
-type mcpJob struct {
-	id, tool string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	over     chan struct{} // closed when result and err are final
+type slowKey struct{}
 
-	mu          sync.Mutex
-	alone       bool // no call waits for it
-	stopped     bool
-	done, total int
-	message     string
-	started     time.Time
-	ended       time.Time
-	result      any
-	err         *mcpError
+// slowCall is what the work of a slow tool reports to, in its context.
+type slowCall struct {
+	job  *jobs.Job
+	tell func(message string, done, total int) // nil if the app does not want to know
 }
 
-type jobKey struct{}
-
-func (j *mcpJob) report(done, total float64, message string) (alone bool) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if total > 0 {
-		j.done, j.total = int(done), int(total)
+func statusOf(v jobs.View, withResult bool) *jobStatus {
+	s := &jobStatus{ID: v.ID, Tool: v.Kind, State: string(v.State), Done: v.Done, Total: v.Total, Message: v.Doing,
+		StartedAt: v.Started.UTC().Format(time.RFC3339), ElapsedSeconds: int(v.Elapsed.Seconds())}
+	if !v.State.Final() {
+		return s
 	}
-	j.message = message
-	return j.alone
-}
-
-func (j *mcpJob) view(withResult bool) *jobStatus {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	s := &jobStatus{ID: j.id, Tool: j.tool, State: jobRunning, Done: j.done, Total: j.total, Message: j.message,
-		StartedAt: j.started.UTC().Format(time.RFC3339), Error: j.err}
-	end := j.ended
-	switch {
-	case end.IsZero():
-		end = time.Now()
-		if j.stopped {
-			s.State = jobStopping
-		}
-	case j.err != nil && j.err.Code != codeInterrupted:
-		s.State = jobFailed
-	case j.err != nil || (j.stopped && cutShort(j.result)):
-		s.State = jobStopped
-	default:
-		s.State = jobDone
+	s.Message = ""
+	if v.Told != nil && cutShort(v.Result) {
+		s.State = string(jobs.Stopped)
 	}
-	if !j.ended.IsZero() {
-		s.Message = ""
+	var p *jobs.PanicError
+	if errors.As(v.Err, &p) {
+		s.Error = errInternal
+	} else {
+		errors.As(v.Err, &s.Error)
 	}
-	s.ElapsedSeconds = int(end.Sub(j.started).Seconds())
 	if withResult {
-		s.Result = j.result
+		s.Result = v.Result
 	}
 	return s
 }
@@ -123,116 +86,42 @@ func cutShort(result any) bool {
 	return ok && p.cutShort()
 }
 
-type mcpJobs struct {
-	ctx    context.Context // ends with the server, and every job with it
-	cancel context.CancelFunc
-	prefix string
-	wg     sync.WaitGroup
-
-	mu     sync.Mutex
-	last   int
-	active []*mcpJob
-	listed []*mcpJob // those that outlived their call, oldest first
-}
-
-func newMCPJobs() *mcpJobs {
-	ctx, cancel := context.WithCancel(context.Background())
-	// An id from an earlier server must not name a job of this one.
-	return &mcpJobs{ctx: ctx, cancel: cancel, prefix: strings.ToLower(rand.Text()[:6])}
-}
-
-func (r *mcpJobs) begin(ctx context.Context, tool string) (*mcpJob, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.ctx.Err() != nil {
-		return nil, &mcpError{Code: codeInterrupted, Message: "the server is closing"}
+// findJob is a job that outlived its call.
+func (m *mcpServer) findJob(id string) (*jobs.Job, error) {
+	j, err := m.jobs.Find(id)
+	if err != nil {
+		return nil, &mcpError{Code: "not_found", Message: fmt.Sprintf(
+			"no such job: jobs end with the server, and only the last %d finished ones are kept; job_status without an id lists them", maxFinishedJobs)}
 	}
-	if len(r.active) >= maxActiveJobs {
-		return nil, &mcpError{Code: "busy", Message: fmt.Sprintf("%d jobs are running or waiting already; try again when one has ended", len(r.active))}
-	}
-	r.last++
-	j := &mcpJob{id: fmt.Sprintf("%s-%d", r.prefix, r.last), tool: tool, over: make(chan struct{}), started: time.Now()}
-	j.ctx, j.cancel = context.WithCancel(context.WithValue(context.WithoutCancel(ctx), jobKey{}, j))
-	context.AfterFunc(r.ctx, j.cancel)
-	r.active = append(r.active, j)
-	r.wg.Add(1)
 	return j, nil
 }
 
-func (r *mcpJobs) end(j *mcpJob, result any, err *mcpError) {
-	j.mu.Lock()
-	j.result, j.err, j.ended = result, err, time.Now()
-	j.mu.Unlock()
-	j.cancel()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.active = slices.DeleteFunc(r.active, func(x *mcpJob) bool { return x == j })
-	r.trim()
-	close(j.over)
-	r.wg.Done()
-}
-
-// trim forgets the oldest finished jobs.
-func (r *mcpJobs) trim() {
-	finished := len(r.listed)
-	for _, j := range r.listed {
-		if slices.Contains(r.active, j) {
-			finished--
+// close stops every job. closed says afterwards what they had finished.
+func (m *mcpServer) close() <-chan struct{} {
+	m.closingMu.Lock()
+	for _, v := range slices.Backward(m.jobs.List()) {
+		if j, err := m.jobs.Find(v.ID); err == nil && !v.State.Final() {
+			m.closing = append(m.closing, j)
 		}
 	}
-	r.listed = slices.DeleteFunc(r.listed, func(j *mcpJob) bool {
-		if finished <= maxFinishedJobs || slices.Contains(r.active, j) {
-			return false
-		}
-		finished--
-		return true
-	})
+	m.closingMu.Unlock()
+	return m.jobs.Close()
 }
 
-// leave lets the job go on without the call that started it.
-func (r *mcpJobs) leave(j *mcpJob) *jobStatus {
-	r.mu.Lock()
-	r.listed = append(r.listed, j)
-	r.mu.Unlock()
-	j.mu.Lock()
-	j.alone = true
-	j.mu.Unlock()
-	return j.view(false)
-}
-
-func (r *mcpJobs) find(id string) (*mcpJob, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, j := range r.listed {
-		if j.id == id {
-			return j, nil
-		}
-	}
-	return nil, &mcpError{Code: "not_found", Message: fmt.Sprintf(
-		"no such job: jobs end with the server, and only the last %d finished ones are kept; job_status without an id lists them", maxFinishedJobs)}
-}
-
-// close stops every job, waits for them and says what they had finished.
-func (r *mcpJobs) close(wait time.Duration) []string {
-	r.mu.Lock()
-	r.cancel()
-	active := slices.Clone(r.active)
-	r.mu.Unlock()
-	all := make(chan struct{})
-	go func() { r.wg.Wait(); close(all) }()
-	select {
-	case <-all:
-	case <-time.After(wait):
-	}
+func (m *mcpServer) closed() []string {
+	m.closingMu.Lock()
+	defer m.closingMu.Unlock()
 	var out []string
-	for _, j := range active {
-		j.mu.Lock()
+	for _, j := range m.closing {
+		v := j.View()
+		if v.Told == nil { // it ended by itself just then
+			continue
+		}
 		s := "not finished"
-		if p, ok := j.result.(partial); ok {
+		if p, ok := v.Result.(partial); ok {
 			s = p.achieved()
 		}
-		j.mu.Unlock()
-		out = append(out, j.tool+" was stopped: "+s)
+		out = append(out, v.Kind+" was stopped: "+s)
 	}
 	return out
 }
@@ -244,61 +133,50 @@ func addSlowTool[In, Out any, P interface {
 }](s *mcp.Server, m *mcpServer, t *mcp.Tool, h func(context.Context, *mcp.CallToolRequest, In) (Out, error)) {
 	addMCPTool(s, m, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (Out, error) {
 		var zero Out
-		j, err := m.jobs.begin(ctx, t.Name)
-		if err != nil {
+		waits, answered := context.WithCancel(ctx)
+		defer answered()
+		tell := mcpserve.Progress(waits, req)
+		j, err := m.jobs.Run(ctx, t.Name, jobs.Spec{}, jobs.Patience{Most: m.cfg.patience()}, func(ctx context.Context, j *jobs.Job) (any, error) {
+			out, err := h(context.WithValue(ctx, slowKey{}, slowCall{j, tell}), req, in)
+			if err == nil {
+				out, err = polish(m, t.Name, out)
+			}
+			if err != nil {
+				return nil, m.explain(ctx, err)
+			}
+			return out, nil
+		})
+		var full *jobs.FullError
+		switch {
+		case errors.As(err, &full):
+			return zero, &mcpError{Code: "busy", Message: fmt.Sprintf("%d jobs are running or waiting already; try again when one has ended", len(full.Jobs))}
+		case errors.Is(err, jobs.ErrClosed):
+			return zero, &mcpError{Code: codeInterrupted, Message: "the server is closing"}
+		case err != nil:
 			return zero, err
 		}
-		go func() {
-			result, err := runJob(j.ctx, m, t.Name, func(ctx context.Context) (Out, error) { return h(ctx, req, in) })
-			if err != nil {
-				m.jobs.end(j, nil, m.explain(j.ctx, err))
-				return
-			}
-			m.jobs.end(j, result, nil)
-		}()
-		var late <-chan time.Time
-		if m.cfg.offers(toolJobStatus) {
-			timer := time.NewTimer(m.cfg.patience())
-			defer timer.Stop()
-			late = timer.C
-		}
-		select {
-		case <-j.over:
-		case <-ctx.Done():
-			j.cancel()
-			<-j.over
-		case <-late:
+		v := j.View()
+		if !v.State.Final() {
 			var out Out
-			P(&out).goesOn(m.jobs.leave(j))
+			P(&out).goesOn(statusOf(v, false))
 			return out, nil
 		}
-		if j.err != nil {
-			return zero, j.err
+		if v.Err != nil {
+			return zero, v.Err
 		}
-		return j.result.(Out), nil
+		return v.Result.(Out), nil
 	})
-}
-
-// runJob keeps a panic from ending the server: nothing else recovers in a
-// goroutine.
-func runJob[Out any](ctx context.Context, m *mcpServer, tool string, work func(context.Context) (Out, error)) (out Out, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Fprintln(os.Stderr, m.redact(fmt.Sprintf("moandrop mcp: %s panicked: %v\n%s", tool, r, debug.Stack())))
-			var zero Out
-			out, err = zero, errInternal
-		}
-	}()
-	if out, err = work(ctx); err != nil {
-		return out, err
-	}
-	return polish(m, tool, out)
 }
 
 var errInternal = &mcpError{Code: "internal", Message: "the tool failed unexpectedly"}
 
+// patience is how long a call waits for its job: to the end if there is no
+// other way to the result.
 func (c mcpConfig) patience() time.Duration {
-	if c.answerAfter > 0 {
+	switch {
+	case !c.offers(toolJobStatus):
+		return math.MaxInt64
+	case c.answerAfter > 0:
 		return c.answerAfter
 	}
 	return answerAfter
@@ -316,28 +194,23 @@ type jobStatusOutput struct {
 
 func (m *mcpServer) jobStatus(ctx context.Context, _ *mcp.CallToolRequest, in jobStatusInput) (jobStatusOutput, error) {
 	if in.ID == "" {
-		m.jobs.mu.Lock()
-		listed := slices.Clone(m.jobs.listed)
-		m.jobs.mu.Unlock()
 		out := jobStatusOutput{Jobs: []jobStatus{}}
-		for _, j := range slices.Backward(listed) {
-			out.Jobs = append(out.Jobs, *j.view(false))
+		for _, v := range m.jobs.List() {
+			out.Jobs = append(out.Jobs, *statusOf(v, false))
 		}
 		return out, nil
 	}
-	j, err := m.jobs.find(in.ID)
+	j, err := m.findJob(in.ID)
 	if err != nil {
 		return jobStatusOutput{}, err
 	}
 	if in.WaitSeconds > 0 {
-		select {
-		case <-j.over:
-		case <-ctx.Done():
-			return jobStatusOutput{}, ctx.Err()
-		case <-time.After(min(time.Duration(min(in.WaitSeconds, 60))*time.Second, answerAfter)):
+		most := min(time.Duration(min(in.WaitSeconds, 60))*time.Second, answerAfter)
+		if err := m.jobs.Wait(ctx, j, jobs.Patience{Most: most}); err != nil {
+			return jobStatusOutput{}, err
 		}
 	}
-	return jobStatusOutput{Job: j.view(true)}, nil
+	return jobStatusOutput{Job: statusOf(j.View(), true)}, nil
 }
 
 type stopJobInput struct {
@@ -349,17 +222,12 @@ type stopJobOutput struct {
 }
 
 func (m *mcpServer) stopJob(_ context.Context, _ *mcp.CallToolRequest, in stopJobInput) (stopJobOutput, error) {
-	j, err := m.jobs.find(in.ID)
+	j, err := m.findJob(in.ID)
 	if err != nil {
 		return stopJobOutput{}, err
 	}
-	j.mu.Lock()
-	if j.ended.IsZero() {
-		j.stopped = true
-	}
-	j.mu.Unlock()
-	j.cancel()
-	return stopJobOutput{Job: j.view(false)}, nil
+	m.jobs.Stop(j)
+	return stopJobOutput{Job: statusOf(j.View(), false)}, nil
 }
 
 const codeInterrupted = "interrupted"

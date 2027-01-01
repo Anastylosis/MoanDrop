@@ -143,6 +143,7 @@ func (n *mcpNode) seen() []string {
 }
 
 type mcpLab struct {
+	m       *mcpServer
 	node    *mcpNode
 	root    string
 	outside string
@@ -193,13 +194,13 @@ func newMCPLab(t *testing.T, change func(*mcpConfig)) *mcpLab {
 	if change != nil {
 		change(&cfg)
 	}
-	lab.session = connectMCP(t, cfg)
+	lab.session, lab.m = connectMCP(t, cfg)
 	return lab
 }
 
-func connectMCP(t *testing.T, cfg mcpConfig) *mcp.ClientSession {
+func connectMCP(t *testing.T, cfg mcpConfig) (*mcp.ClientSession, *mcpServer) {
 	t.Helper()
-	s, err := newMCPServer(cfg)
+	s, m, err := newMCPServer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func connectMCP(t *testing.T, cfg mcpConfig) *mcp.ClientSession {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	return cs
+	return cs, m
 }
 
 type toolArgs = map[string]any
@@ -301,11 +302,12 @@ func TestMCPToolsWithoutAFolderOrDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := listTools(t, connectMCP(t, mcpConfig{server: "http://node.test", folders: none, disable: []string{toolStats}}))
+	session, _ := connectMCP(t, mcpConfig{server: "http://node.test", folders: none, disable: []string{toolStats}})
+	tools := listTools(t, session)
 	if len(tools) != 3 || tools[toolSearch] == nil || tools[toolPreview] == nil || tools[toolTrending] == nil {
 		t.Errorf("got %v", tools)
 	}
-	if _, err := newMCPServer(mcpConfig{folders: none, disable: []string{"nope"}}); err == nil {
+	if _, _, err := newMCPServer(mcpConfig{folders: none, disable: []string{"nope"}}); err == nil {
 		t.Error("an unknown tool in --disable must be refused")
 	}
 }
@@ -675,7 +677,7 @@ func TestMCPProgressNamesNoFile(t *testing.T) {
 	lab := newMCPLab(t, nil)
 	var mu sync.Mutex
 	var messages []string
-	s, err := newMCPServer(mcpConfig{server: lab.node.URL, folders: mustFolders(t, lab.root), fingerprint: fakeFingerprint})
+	s, _, err := newMCPServer(mcpConfig{server: lab.node.URL, folders: mustFolders(t, lab.root), fingerprint: fakeFingerprint})
 	if err != nil {
 		t.Fatal(err)
 	}

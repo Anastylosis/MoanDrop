@@ -4,22 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/Anastylosis/shared/visible"
 )
 
 // Everything the server says passes here on its way out.
-
-// hiddenRunes change what a person sees without being seen: they turn text
-// around, take no space or move the cursor. Joiners and the common emoji
-// selectors stay, since some scripts and emoji need them.
-var hiddenRunes = regexp.MustCompile(`[\x{00}-\x{08}\x{0B}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{206F}\x{2800}\x{3164}\x{FEFF}\x{FFA0}\x{FFF9}-\x{FFFB}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]`)
-
-func visible(s string) string {
-	return hiddenRunes.ReplaceAllStringFunc(s, func(r string) string { return fmt.Sprintf("[U+%04X]", []rune(r)[0]) })
-}
 
 // redact takes the account token out of a text. No tool puts it there, but a
 // node knows it and could send it back.
@@ -30,7 +21,7 @@ func (m *mcpServer) redact(s string) string {
 	return strings.ReplaceAll(s, m.cfg.token, "[account token]")
 }
 
-func (m *mcpServer) say(s string) string { return visible(m.redact(s)) }
+func (m *mcpServer) say(s string) string { return visible.Text(m.redact(s), '\n', '\t') }
 
 // polish is a result as it may leave: without the token, with nothing unseen
 // in its texts and, under --hide-names, with only the fields that hideRules

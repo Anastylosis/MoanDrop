@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,6 +17,9 @@ import (
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
 	"github.com/Anastylosis/MoanSubs/client"
+	"github.com/Anastylosis/shared/jobs"
+	"github.com/Anastylosis/shared/mcpserve"
+	"github.com/Anastylosis/shared/previews"
 )
 
 func mcpCmd() *cobra.Command {
@@ -55,28 +56,24 @@ stdout carries only the protocol. See docs/mcp.md for the setup.`,
 			if err != nil {
 				return err
 			}
-			jobs := newMCPJobs()
 			cfg := mcpConfig{
 				server: flagServer, token: flagToken, ffmpeg: flagFFmpeg, ffprobe: flagFFprobe,
-				folders: lib, disable: disable, allow: allow, hideNames: hideNames, noPhash: noPhash, jobs: jobs,
+				folders: lib, disable: disable, allow: allow, hideNames: hideNames, noPhash: noPhash,
 			}
-			s, err := newMCPServer(cfg)
+			s, m, err := newMCPServer(cfg)
 			if err != nil {
 				return err
 			}
 			for _, n := range cfg.notices() {
 				fmt.Fprintln(os.Stderr, "moandrop mcp: note:", n)
 			}
-			// An app that died takes stderr with it; a message there must not
-			// end the program in the middle of its work.
-			signal.Ignore(syscall.SIGPIPE)
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+			ctx, stop := mcpserve.Signals(cmd.Context())
 			defer stop()
-			err = s.Run(ctx, &mcp.StdioTransport{})
-			for _, line := range jobs.close(closeWait) {
+			err = mcpserve.Run(ctx, s, mcpserve.Options{Close: m.close, Wait: closeWait})
+			for _, line := range m.closed() {
 				fmt.Fprintln(os.Stderr, "moandrop mcp: closing:", line)
 			}
-			if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
+			if errors.Is(err, context.Canceled) || errors.Is(err, mcpserve.ErrStillWorking) {
 				return nil
 			}
 			return err
@@ -105,7 +102,6 @@ type mcpConfig struct {
 	noPhash         bool
 	// fingerprint replaces ffmpeg in tests.
 	fingerprint func(ctx context.Context, path string) (core.Fingerprint, error)
-	jobs        *mcpJobs      // may be nil
 	answerAfter time.Duration // 0 for the usual
 }
 
@@ -122,21 +118,24 @@ type mcpServer struct {
 	// waiting call can still be cancelled.
 	gate     chan struct{}
 	cache    core.FingerprintCache
-	jobs     *mcpJobs
-	previews *mcpPreviews
+	jobs     *jobs.Registry
+	previews *previews.Store
 	known    knownMatches
+
+	closingMu sync.Mutex
+	closing   []*jobs.Job // those that went on when the server ended
 }
 
 // newMCPServer returns the server unconnected, so tests can drive it in memory.
-func newMCPServer(cfg mcpConfig) (*mcp.Server, error) {
+func newMCPServer(cfg mcpConfig) (*mcp.Server, *mcpServer, error) {
 	if err := cfg.check(); err != nil {
-		return nil, err
-	}
-	if cfg.jobs == nil {
-		cfg.jobs = newMCPJobs()
+		return nil, nil, err
 	}
 	// No token: only m.publisher has it.
-	m := &mcpServer{cfg: cfg, client: client.New(cfg.server, ""), gate: make(chan struct{}, 1), jobs: cfg.jobs, previews: newMCPPreviews()}
+	m := &mcpServer{cfg: cfg, client: client.New(cfg.server, ""), gate: make(chan struct{}, 1), previews: previews.New(previews.Options{})}
+	m.jobs = jobs.New(jobs.Options{Parallel: maxActiveJobs, Keep: maxFinishedJobs, Forget: true, Panicked: func(v jobs.View, p *jobs.PanicError) {
+		fmt.Fprintln(os.Stderr, m.redact(fmt.Sprintf("moandrop mcp: %s panicked: %v\n%s", v.Kind, p.Value, p.Stack)))
+	}})
 	s := mcp.NewServer(&mcp.Implementation{Name: "moandrop", Title: "MoanDrop", Version: version},
 		&mcp.ServerOptions{Instructions: cfg.instructions()})
 
@@ -161,7 +160,7 @@ func newMCPServer(cfg mcpConfig) (*mcp.Server, error) {
 		Annotations: readOnlyTool("Show what is popular"),
 	}, m.trending)
 	if len(cfg.folders.names()) == 0 {
-		return s, nil
+		return s, m, nil
 	}
 
 	names := "Folders: " + strings.Join(cfg.folders.names(), ", ") + "."
@@ -196,7 +195,7 @@ func newMCPServer(cfg mcpConfig) (*mcp.Server, error) {
 		Description: "Stop a job. What it has done stays done, and job_status lists it.",
 		Annotations: &mcp.ToolAnnotations{Title: "Stop background work", DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 	}, m.stopJob)
-	return s, nil
+	return s, m, nil
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -256,6 +255,10 @@ func (m *mcpServer) explained(ctx context.Context, err error) *mcpError {
 	if errors.As(err, &e) {
 		return e
 	}
+	var p *jobs.PanicError
+	if errors.As(err, &p) {
+		return errInternal
+	}
 	if ctx.Err() != nil {
 		return &mcpError{Code: codeInterrupted, Message: "the call was cancelled"}
 	}
@@ -304,9 +307,7 @@ func (m *mcpServer) lock(ctx context.Context) (func(), error) {
 		return free, nil
 	default:
 	}
-	if j, ok := ctx.Value(jobKey{}).(*mcpJob); ok {
-		j.report(0, 0, "waiting for the work before it")
-	}
+	progress(ctx)(0, 0, "waiting for the work before it")
 	select {
 	case m.gate <- struct{}{}:
 		return free, nil
@@ -315,26 +316,21 @@ func (m *mcpServer) lock(ctx context.Context) (func(), error) {
 	}
 }
 
-// progress returns a reporter to the job and to the app. It leaves the app
-// alone when that did not ask for progress, has its answer already, or could
-// not be reached once.
-func progress(ctx context.Context, req *mcp.CallToolRequest) func(done, total float64, message string) {
-	token := req.Params.GetProgressToken()
-	broken := token == nil
-	j, _ := ctx.Value(jobKey{}).(*mcpJob)
+// progress returns a reporter to the job, and to the app while its call waits.
+func progress(ctx context.Context) func(done, total float64, message string) {
+	c, ok := ctx.Value(slowKey{}).(slowCall)
+	if !ok {
+		return func(float64, float64, string) {}
+	}
 	return func(done, total float64, message string) {
-		if j != nil && j.report(done, total, message) {
-			return
+		if total > 0 {
+			c.job.Progress(message, int(done), int(total))
+		} else { // says nothing about how far it is
+			v := c.job.View()
+			c.job.Progress(message, v.Done, v.Total)
 		}
-		if broken || ctx.Err() != nil {
-			return
-		}
-		nctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if err := req.Session.NotifyProgress(nctx, &mcp.ProgressNotificationParams{
-			ProgressToken: token, Progress: done, Total: total, Message: message,
-		}); err != nil {
-			broken = true
+		if c.tell != nil {
+			c.tell(message, int(done), int(total))
 		}
 	}
 }

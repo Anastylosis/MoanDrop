@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
+	"github.com/Anastylosis/shared/previews"
 )
 
 func (m *mcpServer) addReplaceTools(s *mcp.Server, names string) {
@@ -146,16 +147,16 @@ const (
 	statusSkipped  = "skipped"
 )
 
-func (m *mcpServer) replacePreview(ctx context.Context, req *mcp.CallToolRequest, in replacePreviewInput) (replacePreviewOutput, error) {
+func (m *mcpServer) replacePreview(ctx context.Context, _ *mcp.CallToolRequest, in replacePreviewInput) (replacePreviewOutput, error) {
 	if err := in.check(in.Folder != "" || in.Path != "" || in.ID != "" || in.TrackIDs != nil); err != nil {
 		return replacePreviewOutput{}, err
 	}
 	if in.PreviewID != "" {
-		p, expires, err := lookPreview[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
+		p, err := previews.Look[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
 		if err != nil {
-			return replacePreviewOutput{}, err
+			return replacePreviewOutput{}, noPreview(toolReplacePreview)
 		}
-		return m.showReplace(p, in.moreInput, expires)
+		return m.showReplace(p, in.moreInput)
 	}
 	if len(in.TrackIDs) == 0 || len(in.TrackIDs) > maxReplaceTracks {
 		return replacePreviewOutput{}, invalid("track_ids must name 1 to %d tracks", maxReplaceTracks)
@@ -178,7 +179,7 @@ func (m *mcpServer) replacePreview(ctx context.Context, req *mcp.CallToolRequest
 	if p.root, err = v.folder.root(); err != nil {
 		return replacePreviewOutput{}, err
 	}
-	tracks, err := m.picked(ctx, progress(ctx, req), v, in.TrackIDs)
+	tracks, err := m.picked(ctx, progress(ctx), v, in.TrackIDs)
 	if err != nil {
 		return replacePreviewOutput{}, err
 	}
@@ -195,8 +196,7 @@ func (m *mcpServer) replacePreview(ctx context.Context, req *mcp.CallToolRequest
 		}
 		p.entries = append(p.entries, e)
 	}
-	id, expires := m.previews.add(toolReplacePreview, p)
-	return m.showReplace(p, moreInput{PreviewID: id}, expires)
+	return m.showReplace(previews.Add(m.previews, toolReplacePreview, p), moreInput{})
 }
 
 func (m *mcpServer) planReplace(p replacePlan, t pickedTrack) (plannedReplace, error) {
@@ -247,9 +247,10 @@ func (m *mcpServer) nothingThere(p replacePlan, t pickedTrack) string {
 	return s + "; save_subtitles adds a " + t.Lang.Base + " subtitle if the match is sure"
 }
 
-func (m *mcpServer) showReplace(p replacePlan, more moreInput, expires string) (replacePreviewOutput, error) {
+func (m *mcpServer) showReplace(seen previews.Preview[replacePlan], more moreInput) (replacePreviewOutput, error) {
+	p := seen.Value
 	ref := m.ref(p.video)
-	out := replacePreviewOutput{PreviewID: more.PreviewID, ExpiresAt: expires, Video: &ref, Entries: []replaceEntry{}}
+	out := replacePreviewOutput{PreviewID: seen.ID, ExpiresAt: seen.Expires.UTC().Format(time.RFC3339), Video: &ref, Entries: []replaceEntry{}}
 	acts := 0
 	for _, e := range p.entries {
 		if e.Status == statusReplaces {
@@ -312,12 +313,12 @@ const (
 )
 
 // apply does the entries one after the other and says what became of each.
-func (m *mcpServer) apply(ctx context.Context, req *mcp.CallToolRequest, f mcpFolder, ids []string, giveBack func(), good string, act func(id string) (file, kept string, err error)) (applyOutput, error) {
+func (m *mcpServer) apply(ctx context.Context, f mcpFolder, ids []string, claim *previews.Claim, good string, act func(id string) (file, kept string, err error)) (applyOutput, error) {
 	if ctx.Err() != nil {
-		giveBack()
+		claim.Back()
 		return applyOutput{}, interrupted(ctx)
 	}
-	tell := progress(ctx, req)
+	tell := progress(ctx)
 	out := applyOutput{Counts: map[string]int{}, Results: []applyResult{}}
 	for i, id := range ids {
 		if ctx.Err() != nil {
@@ -360,11 +361,12 @@ func rootOf(f mcpFolder, was string) error {
 	return nil
 }
 
-func (m *mcpServer) replace(ctx context.Context, req *mcp.CallToolRequest, in applyInput) (applyOutput, error) {
-	p, _, err := lookPreview[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
+func (m *mcpServer) replace(ctx context.Context, _ *mcp.CallToolRequest, in applyInput) (applyOutput, error) {
+	seen, err := previews.Look[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
 	if err != nil {
-		return applyOutput{}, err
+		return applyOutput{}, noPreview(toolReplacePreview)
 	}
+	p := seen.Value
 	entries := map[string]plannedReplace{}
 	var can []string
 	for _, e := range p.entries {
@@ -379,11 +381,11 @@ func (m *mcpServer) replace(ctx context.Context, req *mcp.CallToolRequest, in ap
 	if err := rootOf(p.folder, p.root); err != nil {
 		return applyOutput{}, err
 	}
-	_, giveBack, err := takePreview[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
+	_, claim, err := previews.Take[replacePlan](m.previews, toolReplacePreview, in.PreviewID)
 	if err != nil {
-		return applyOutput{}, err
+		return applyOutput{}, noPreview(toolReplacePreview)
 	}
-	return m.apply(ctx, req, p.folder, ids, giveBack, statusReplaced, func(id string) (string, string, error) {
+	return m.apply(ctx, p.folder, ids, claim, statusReplaced, func(id string) (string, string, error) {
 		e := entries[id]
 		kept, err := core.ReplaceText(p.root, e.target, core.TextHash([]byte(e.old)), []byte(e.new))
 		return e.target, kept, err
@@ -438,16 +440,16 @@ type undoPlan struct {
 	entries []plannedUndo
 }
 
-func (m *mcpServer) undoPreview(ctx context.Context, req *mcp.CallToolRequest, in undoPreviewInput) (undoPreviewOutput, error) {
+func (m *mcpServer) undoPreview(ctx context.Context, _ *mcp.CallToolRequest, in undoPreviewInput) (undoPreviewOutput, error) {
 	if err := in.check(in.Folder != "" || in.Subfolder != "" || in.Path != "" || in.ID != "" || in.Limit != 0 || in.Offset != 0); err != nil {
 		return undoPreviewOutput{}, err
 	}
 	if in.PreviewID != "" {
-		p, expires, err := lookPreview[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
+		p, err := previews.Look[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
 		if err != nil {
-			return undoPreviewOutput{}, err
+			return undoPreviewOutput{}, noPreview(toolUndoPreview)
 		}
-		return showUndo(p, in.moreInput, expires)
+		return showUndo(p, in.moreInput)
 	}
 	one := in.Path != "" || in.ID != ""
 	if one && in.Subfolder != "" {
@@ -466,7 +468,7 @@ func (m *mcpServer) undoPreview(ctx context.Context, req *mcp.CallToolRequest, i
 		if f, err = m.cfg.folders.get(in.Folder); err != nil {
 			return undoPreviewOutput{}, err
 		}
-		progress(ctx, req)(0, 0, "looking through the folder")
+		progress(ctx)(0, 0, "looking through the folder")
 		if videos, _, err = f.list(ctx, in.Subfolder); err != nil {
 			return undoPreviewOutput{}, err
 		}
@@ -498,8 +500,7 @@ func (m *mcpServer) undoPreview(ctx context.Context, req *mcp.CallToolRequest, i
 		e.Entry, e.Latest = fmt.Sprintf("u%d", i+1), latest[b.Path]
 		p.entries = append(p.entries, e)
 	}
-	id, expires := m.previews.add(toolUndoPreview, p)
-	return showUndo(p, moreInput{PreviewID: id}, expires)
+	return showUndo(previews.Add(m.previews, toolUndoPreview, p), moreInput{})
 }
 
 // backupsOf lists what was replaced beside the videos, newest first.
@@ -574,8 +575,9 @@ func (m *mcpServer) planUndo(p undoPlan, b core.Backup) plannedUndo {
 	return e
 }
 
-func showUndo(p undoPlan, more moreInput, expires string) (undoPreviewOutput, error) {
-	out := undoPreviewOutput{PreviewID: more.PreviewID, ExpiresAt: expires, Total: p.total, NextOffset: p.next, Entries: []undoEntry{}}
+func showUndo(seen previews.Preview[undoPlan], more moreInput) (undoPreviewOutput, error) {
+	p := seen.Value
+	out := undoPreviewOutput{PreviewID: seen.ID, ExpiresAt: seen.Expires.UTC().Format(time.RFC3339), Total: p.total, NextOffset: p.next, Entries: []undoEntry{}}
 	for _, e := range p.entries {
 		if more.Entry != "" && e.Entry != more.Entry {
 			continue
@@ -601,11 +603,12 @@ func showUndo(p undoPlan, more moreInput, expires string) (undoPreviewOutput, er
 	return out, nil
 }
 
-func (m *mcpServer) undo(ctx context.Context, req *mcp.CallToolRequest, in applyInput) (applyOutput, error) {
-	p, _, err := lookPreview[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
+func (m *mcpServer) undo(ctx context.Context, _ *mcp.CallToolRequest, in applyInput) (applyOutput, error) {
+	seen, err := previews.Look[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
 	if err != nil {
-		return applyOutput{}, err
+		return applyOutput{}, noPreview(toolUndoPreview)
 	}
+	p := seen.Value
 	entries := map[string]plannedUndo{}
 	var can, latest []string
 	for _, e := range p.entries {
@@ -632,11 +635,11 @@ func (m *mcpServer) undo(ctx context.Context, req *mcp.CallToolRequest, in apply
 	if err := rootOf(p.folder, p.root); err != nil {
 		return applyOutput{}, err
 	}
-	_, giveBack, err := takePreview[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
+	_, claim, err := previews.Take[undoPlan](m.previews, toolUndoPreview, in.PreviewID)
 	if err != nil {
-		return applyOutput{}, err
+		return applyOutput{}, noPreview(toolUndoPreview)
 	}
-	return m.apply(ctx, req, p.folder, ids, giveBack, statusRestored, func(id string) (string, string, error) {
+	return m.apply(ctx, p.folder, ids, claim, statusRestored, func(id string) (string, string, error) {
 		e := entries[id]
 		now := ""
 		if e.there {

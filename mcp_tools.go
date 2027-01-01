@@ -306,7 +306,7 @@ func (m *mcpServer) matchVideo(ctx context.Context, req *mcp.CallToolRequest, in
 	return m.match(ctx, req, in, false)
 }
 
-func (m *mcpServer) match(ctx context.Context, req *mcp.CallToolRequest, in videoInput, exact bool) (videoOutput, error) {
+func (m *mcpServer) match(ctx context.Context, _ *mcp.CallToolRequest, in videoInput, exact bool) (videoOutput, error) {
 	v, err := m.oneVideo(in.Folder, in.Path, in.ID)
 	if err != nil {
 		return videoOutput{}, err
@@ -317,7 +317,7 @@ func (m *mcpServer) match(ctx context.Context, req *mcp.CallToolRequest, in vide
 	}
 	defer unlock()
 
-	tell := progress(ctx, req)
+	tell := progress(ctx)
 	fp, err := m.fingerprint(ctx, tell, v)
 	if err != nil {
 		return videoOutput{}, err
@@ -606,7 +606,7 @@ const (
 )
 
 // batch goes through one part of a folder, or the given videos.
-func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFolder, sub string, videos []mcpVideo, offset, limit int, opts core.BatchOptions) (batchOutput, error) {
+func (m *mcpServer) batch(ctx context.Context, _ *mcp.CallToolRequest, f mcpFolder, sub string, videos []mcpVideo, offset, limit int, opts core.BatchOptions) (batchOutput, error) {
 	unlock, err := m.lock(ctx)
 	if err != nil {
 		return batchOutput{}, err
@@ -636,7 +636,7 @@ func (m *mcpServer) batch(ctx context.Context, req *mcp.CallToolRequest, f mcpFo
 		return out, nil
 	}
 
-	tell := progress(ctx, req)
+	tell := progress(ctx)
 	ffmpeg, ffprobe, err := m.tools(ctx, tell)
 	if err != nil {
 		return batchOutput{}, err

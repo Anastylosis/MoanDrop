@@ -87,7 +87,7 @@ func TestMCPGroupsAreOffByDefault(t *testing.T) {
 			}
 		}
 	}
-	if _, err := newMCPServer(mcpConfig{allow: []string{"everything"}}); err == nil || !strings.Contains(err.Error(), "choose, replace, share, exact") {
+	if _, _, err := newMCPServer(mcpConfig{allow: []string{"everything"}}); err == nil || !strings.Contains(err.Error(), "choose, replace, share, exact") {
 		t.Errorf("an unknown group: %v", err)
 	}
 	tools = listTools(t, newMCPLab(t, func(c *mcpConfig) {
@@ -168,9 +168,10 @@ func TestMCPHideRulesAreComplete(t *testing.T) {
 func TestVisible(t *testing.T) {
 	for in, want := range map[string]string{
 		"a\u2800b\u034f\U000E0101": "a[U+2800]b[U+034F][U+E0101]",
+		"Al\u200dbum\r\tone":       "Al[U+200D]bum[U+000D]\tone",
 		"❤️ 👩\u200d💻 日本\n":         "❤️ 👩\u200d💻 日本\n",
 	} {
-		if got := visible(in); got != want {
+		if got := (&mcpServer{}).say(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}

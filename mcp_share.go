@@ -18,6 +18,7 @@ import (
 
 	"github.com/Anastylosis/MoanDrop/internal/core"
 	"github.com/Anastylosis/MoanSubs/client"
+	"github.com/Anastylosis/shared/previews"
 )
 
 func (m *mcpServer) addShareTools(s *mcp.Server, names string) {
@@ -96,7 +97,7 @@ type sharePlan struct {
 	notes    []string
 }
 
-func (m *mcpServer) sharePreview(ctx context.Context, req *mcp.CallToolRequest, in sharePreviewInput) (sharePreviewOutput, error) {
+func (m *mcpServer) sharePreview(ctx context.Context, _ *mcp.CallToolRequest, in sharePreviewInput) (sharePreviewOutput, error) {
 	if in.PreviewID != "" {
 		others := in
 		others.PreviewID, others.TextOffset = "", 0
@@ -106,11 +107,11 @@ func (m *mcpServer) sharePreview(ctx context.Context, req *mcp.CallToolRequest, 
 		if in.TextOffset < 0 {
 			return sharePreviewOutput{}, invalid("text_offset must not be negative")
 		}
-		p, expires, err := lookPreview[sharePlan](m.previews, toolSharePreview, in.PreviewID)
+		p, err := previews.Look[sharePlan](m.previews, toolSharePreview, in.PreviewID)
 		if err != nil {
-			return sharePreviewOutput{}, err
+			return sharePreviewOutput{}, noPreview(toolSharePreview)
 		}
-		return m.showShare(p, in.PreviewID, expires, in.TextOffset)
+		return m.showShare(p, in.TextOffset)
 	}
 	if in.TextOffset != 0 {
 		return sharePreviewOutput{}, invalid("text_offset needs the preview_id of an earlier preview")
@@ -134,7 +135,7 @@ func (m *mcpServer) sharePreview(ctx context.Context, req *mcp.CallToolRequest, 
 		return sharePreviewOutput{}, err
 	}
 	defer unlock()
-	tell := progress(ctx, req)
+	tell := progress(ctx)
 	switch in.What {
 	case shareSubtitle:
 		err = m.planUpload(ctx, tell, in, &p)
@@ -150,8 +151,7 @@ func (m *mcpServer) sharePreview(ctx context.Context, req *mcp.CallToolRequest, 
 		return sharePreviewOutput{}, &mcpError{Code: "refused", Message: "what would be published contains the account token itself; take it out of the file or the text first"}
 	}
 	m.warn(&p)
-	id, expires := m.previews.add(toolSharePreview, p)
-	return m.showShare(p, id, expires, 0)
+	return m.showShare(previews.Add(m.previews, toolSharePreview, p), 0)
 }
 
 func (m *mcpServer) noToken() error {
@@ -457,14 +457,15 @@ func isLocal(host string) bool {
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
-func (m *mcpServer) showShare(p sharePlan, id, expires string, offset int) (sharePreviewOutput, error) {
+func (m *mcpServer) showShare(seen previews.Preview[sharePlan], offset int) (sharePreviewOutput, error) {
+	p := seen.Value
 	sends, err := p.sends()
 	if err != nil {
 		return sharePreviewOutput{}, err
 	}
 	ref := m.ref(p.video)
 	out := sharePreviewOutput{
-		PreviewID: id, ExpiresAt: expires, What: p.what, Video: &ref, Sends: sends, Warnings: p.warnings,
+		PreviewID: seen.ID, ExpiresAt: seen.Expires.UTC().Format(time.RFC3339), What: p.what, Video: &ref, Sends: sends, Warnings: p.warnings,
 		SentTo:  m.serverURL(),
 		Account: "the one whose token this server was started with; the token goes along to prove it and is not shown here. The node has no way to ask for the account's name, but keeps with the entry who sent it",
 		Notes:   append(slices.Clone(p.notes), "the node also sees your network address, as with every request"),
@@ -505,18 +506,23 @@ func (m *mcpServer) publisher() *client.Client {
 	return c
 }
 
-func (m *mcpServer) share(ctx context.Context, req *mcp.CallToolRequest, in shareInput) (shareOutput, error) {
-	p, giveBack, err := takePreview[sharePlan](m.previews, toolSharePreview, in.PreviewID)
+func (m *mcpServer) share(ctx context.Context, _ *mcp.CallToolRequest, in shareInput) (shareOutput, error) {
+	seen, claim, err := previews.Take[sharePlan](m.previews, toolSharePreview, in.PreviewID)
 	if err != nil {
-		return shareOutput{}, err
+		return shareOutput{}, noPreview(toolSharePreview)
 	}
+	p := seen.Value
 	if err := m.unchanged(ctx, p); err != nil {
 		if ctx.Err() != nil {
-			giveBack()
+			claim.Back()
 		}
 		return shareOutput{}, err
 	}
-	tell := progress(ctx, req)
+	// Reading the video again may have taken a while.
+	if claim.Expired() != nil {
+		return shareOutput{}, noPreview(toolSharePreview)
+	}
+	tell := progress(ctx)
 	tell(0, 0, "publishing")
 	out := shareOutput{What: p.what}
 	sent := false
@@ -535,7 +541,7 @@ func (m *mcpServer) share(ctx context.Context, req *mcp.CallToolRequest, in shar
 		return out, nil
 	}
 	if !sent {
-		giveBack()
+		claim.Back()
 		return shareOutput{}, err
 	}
 	return shareOutput{}, m.shareError(err)
