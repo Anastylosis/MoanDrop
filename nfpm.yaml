@@ -7,6 +7,19 @@ description: Find and share subtitles for a video by what the file is, not what 
 vendor: Wasylq
 homepage: https://github.com/Anastylosis/MoanDrop
 license: GPL-3.0-only
+# What the binary links to. The glibc version is that of the Ubuntu release
+# the workflow builds on.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.38)
+      - libgl1
+      - libwayland-client0
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.38)(64bit)
+      - libGL.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
 contents:
   - src: dist/moandrop
     dst: /usr/bin/moandrop
