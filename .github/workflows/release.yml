@@ -55,7 +55,7 @@ jobs:
       aur: true
       aur-pkgname: moandrop
       aur-commit-username: Wasylq
-      aur-commit-email: wasylq@protonmail.com
+      aur-commit-email: wasylq@anastylosis.org
       homebrew: true
       homebrew-tap: Anastylosis/homebrew-tap
       # packaging/scoop, into bucket/ of Anastylosis/packages. That push also

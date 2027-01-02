@@ -2,7 +2,7 @@ name: moandrop
 arch: ${GOARCH}
 platform: linux
 version: ${VERSION}
-maintainer: Wasylq <wasylq@protonmail.com>
+maintainer: Wasylq <wasylq@anastylosis.org>
 description: Find and share subtitles for a video by what the file is, not what it's called
 vendor: Wasylq
 homepage: https://github.com/Anastylosis/MoanDrop
