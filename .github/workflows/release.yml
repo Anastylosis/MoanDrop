@@ -35,9 +35,10 @@ jobs:
       install-instructions: |
         ```sh
         yay -S moandrop                          # Arch Linux (AUR)
-        sudo apt install moandrop                # Debian / Ubuntu, after adding https://packages.anastylosis.org
-        sudo dnf install moandrop                # Fedora / RHEL, the same
+        sudo apt install ./moandrop_*_amd64.deb  # Debian / Ubuntu
+        sudo dnf install ./moandrop-*.x86_64.rpm # Fedora / RHEL
         brew install anastylosis/tap/moandrop    # Homebrew, on Linux or macOS
+        # Or add our repository, for updates with apt or dnf: https://packages.anastylosis.org
         ```
 
         Or unpack the archive for your system and run `moandrop`. Windows and macOS
