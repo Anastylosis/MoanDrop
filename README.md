@@ -40,26 +40,13 @@ binary (CLI and window in one); run it with no arguments to open the window.
 
 - Arch: `yay -S moandrop` (or any AUR helper) — the
   [`moandrop`](https://aur.archlinux.org/packages/moandrop) package.
-- Debian 13 and Ubuntu 24.04 or newer, from
-  [our repository](https://github.com/Anastylosis/packages), so that `apt upgrade` updates it:
-
-  ```sh
-  sudo mkdir -p /etc/apt/keyrings
-  sudo curl -fsSL https://packages.anastylosis.org/anastylosis.asc -o /etc/apt/keyrings/anastylosis.asc
-  sudo curl -fsSL https://packages.anastylosis.org/anastylosis.sources -o /etc/apt/sources.list.d/anastylosis.sources
-  sudo apt update
-  sudo apt install moandrop
-  ```
-
-- Fedora and RHEL 10 or newer, from the same repository:
-
-  ```sh
-  sudo curl -fsSL https://packages.anastylosis.org/anastylosis.repo -o /etc/yum.repos.d/anastylosis.repo
-  sudo dnf install moandrop
-  ```
-
-- openSUSE, or without the repository: the `.deb` and `.rpm` files are on the
-  [releases page](https://github.com/Anastylosis/MoanDrop/releases/latest).
+- Debian/Ubuntu: download `moandrop_<version>_amd64.deb` (or `arm64`) from the
+  [releases page](https://github.com/Anastylosis/MoanDrop/releases/latest),
+  then `sudo apt install ./moandrop_<version>_amd64.deb`. Needs Debian 13 or Ubuntu 24.04, or newer.
+- Fedora/RHEL/openSUSE: download `moandrop-<version>-1.x86_64.rpm` (or
+  `aarch64`) from the releases page, then `sudo dnf install ./moandrop-*.rpm`. Needs RHEL 10 or newer.
+- If you would rather get updates with `apt upgrade` or `dnf upgrade`, there is also
+  [a repository you can add](https://github.com/Anastylosis/packages#install).
 - Homebrew on Linux: `brew install anastylosis/tap/moandrop`.
 - Anything else: unpack `moandrop-v<version>-linux-amd64.tar.gz` (or `arm64`)
   and put `moandrop` on your `PATH`. The window needs the system GL and X11/Wayland
