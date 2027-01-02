@@ -35,8 +35,8 @@ jobs:
       install-instructions: |
         ```sh
         yay -S moandrop                          # Arch Linux (AUR)
-        sudo apt install ./moandrop_*_amd64.deb  # Debian / Ubuntu
-        sudo dnf install ./moandrop-*.x86_64.rpm # Fedora / RHEL
+        sudo apt install moandrop                # Debian / Ubuntu, after adding https://packages.anastylosis.org
+        sudo dnf install moandrop                # Fedora / RHEL, the same
         brew install anastylosis/tap/moandrop    # Homebrew, on Linux or macOS
         ```
 
@@ -57,7 +57,8 @@ jobs:
       aur-commit-email: wasylq@protonmail.com
       homebrew: true
       homebrew-tap: Anastylosis/homebrew-tap
-      # Windows: packaging/scoop, into bucket/ of the same repository.
+      # packaging/scoop, into bucket/ of Anastylosis/packages. That push also
+      # publishes the .deb and .rpm to our apt and rpm repositories.
       scoop: true
       apt-packages: >-
         libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev
